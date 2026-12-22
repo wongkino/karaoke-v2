@@ -1,6 +1,6 @@
 // YouTube IFrame player wrapper
 import { state, el } from './state.js';
-import { updateProgressUI, setVolume } from './player.js';
+import { updateProgressUI, setVolume, applyPendingSeek } from './player.js';
 import { updateLyrics } from './lyrics.js';
 
 export let youtubePlayer = null;
@@ -28,6 +28,7 @@ export function createYoutubePlayer(videoId) {
   if (!youtubeReady || !el.youtubePlayer) return;
   if (youtubePlayer) {
     youtubePlayer.loadVideoById(videoId);
+    applyPendingSeek();
     return;
   }
   youtubePlayer = new YT.Player('youtube-player-inner', {
@@ -47,10 +48,14 @@ export function createYoutubePlayer(videoId) {
       onReady: () => {
         youtubePlayer.playVideo();
         setVolume(state.lastVolume);
+        applyPendingSeek();
         syncYoutubeProgress();
       },
       onStateChange: (e) => {
-        if (e.data === YT.PlayerState.PLAYING) consecutivePlayErrors = 0;
+        if (e.data === YT.PlayerState.PLAYING) {
+          consecutivePlayErrors = 0;
+          applyPendingSeek();
+        }
         if (e.data === YT.PlayerState.ENDED) {
           updatePlayIcons(true);
           import('./queue.js').then(({ next }) => next());

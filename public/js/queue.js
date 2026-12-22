@@ -4,8 +4,9 @@ import { serverApi, toTC } from './utils.js';
 import {
   playSong, updateNowPlaying, resetNowPlaying, setMvMode,
   updateMvToggleUI, updateLyricsToggleUI, updateLyricsVisibility, stop,
-  playMedia, pauseMedia
+  playMedia, pauseMedia, seekMedia
 } from './player.js';
+import { shouldSeekToRoomTime, shouldStopHostPlayback } from './sync.js';
 import { updatePlayIcons } from './youtube.js';
 import { updateVrToggleUI, precacheVocallessQueue } from './vocalless.js';
 import { renderEmptyLyrics } from './lyrics.js';
@@ -13,11 +14,14 @@ import { leaveRoom } from './room.js';
 import { closeSearch } from './search.js';
 
 export function applyServerState(s) {
-  const prevSongId = state.currentSong?.id || null;
+  const prevSong = state.currentSong;
+  const prevSongId = prevSong?.id || null;
+  const prevTime = state.currentTime;
   state.queue = s.queue || [];
   state.currentIndex = s.currentIndex ?? -1;
   state.currentSong = s.currentSong || null;
   state.isPlaying = s.isPlaying || false;
+  state.currentTime = Number(s.currentTime) || 0;
   renderQueue();
 
   if (state.currentSong) {
@@ -31,18 +35,22 @@ export function applyServerState(s) {
       updatePlayIcons(!state.isPlaying);
     } else if (state.currentSong.id !== prevSongId) {
       playSong(state.currentSong);
-    } else if (state.isPlaying) {
-      playMedia();
+      // Late join: this page had no song yet, but the room already has a position.
+      if (!prevSongId && state.currentTime > 0) seekMedia(state.currentTime);
     } else {
-      pauseMedia();
+      if (state.isPlaying) playMedia();
+      else pauseMedia();
+      if (shouldSeekToRoomTime(prevTime, state.currentTime)) seekMedia(state.currentTime);
     }
   } else {
+    if (shouldStopHostPlayback(prevSong, state.currentSong, state.controller)) stop();
     resetNowPlaying();
+    renderEmptyLyrics();
     updateMvToggleUI();
     updateLyricsToggleUI();
     updateLyricsVisibility();
     setMvMode(false);
-    if (state.controller) updatePlayIcons(true);
+    updatePlayIcons(true);
   }
 
   precacheVocallessQueue();

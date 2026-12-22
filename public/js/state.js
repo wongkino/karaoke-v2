@@ -3,6 +3,7 @@ export const state = {
   queue: [],
   currentIndex: -1,
   currentSong: null,
+  currentTime: 0,
   lyrics: [],        // {time: ms|null, text: string, end?: ms, el?: Element}
   lyricsOffset: 0,
   lyricsSynced: false,

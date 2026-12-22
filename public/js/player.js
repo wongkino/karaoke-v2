@@ -140,12 +140,28 @@ export function pauseMedia() {
   }
 }
 
+let pendingSeekSeconds = null;
+
 export function seekMedia(seconds) {
+  pendingSeekSeconds = Number(seconds) || 0;
+  applyPendingSeek();
+}
+
+export function applyPendingSeek() {
+  if (pendingSeekSeconds == null) return;
   if (state.vocallessActive && vocalAudio) {
-    vocalAudio.currentTime = seconds;
-  } else {
-    seekYoutube(seconds);
+    try {
+      vocalAudio.currentTime = pendingSeekSeconds;
+      pendingSeekSeconds = null;
+    } catch (e) {}
+    return;
   }
+  try {
+    if (youtubePlayer && youtubePlayer.seekTo) {
+      youtubePlayer.seekTo(pendingSeekSeconds, true);
+      pendingSeekSeconds = null;
+    }
+  } catch (e) {}
 }
 
 export function stop() {

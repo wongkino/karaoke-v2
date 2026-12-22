@@ -133,6 +133,7 @@ function playVocallessAudio(song) {
     });
     vocalAudio.addEventListener('loadedmetadata', () => {
       updateProgressUI(vocalAudio.currentTime, vocalAudio.duration || 0);
+      import('./player.js').then(({ applyPendingSeek }) => applyPendingSeek());
     });
   }
   state.vocallessActive = true;
