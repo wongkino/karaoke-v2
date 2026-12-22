@@ -209,7 +209,7 @@ function renderYoutubeResults(items) {
       title: parsed.title,
       artist: parsed.artist,
       coverArt: video.thumbnails?.high?.url || video.thumbnails?.default?.url,
-      duration: 0
+      duration: video.duration || 0
     };
 
     const li = document.createElement('li');
@@ -797,7 +797,7 @@ function providerLabel(name) {
   return labels[name] || name;
 }
 
-const LYRICS_PROVIDER_OPTIONS = ['netease', 'textyl', 'lrclib', 'lyricsovh', 'lyrist'];
+const LYRICS_PROVIDER_OPTIONS = ['netease', 'unison', 'lrclib', 'lyricsovh', 'lyrist', 'textyl'];
 
 async function loadLyrics(song, opts = {}) {
   state.lyrics = [];
@@ -809,6 +809,7 @@ async function loadLyrics(song, opts = {}) {
   const sourceFilter = opts.source || '';
   const artist = opts.artist !== undefined ? opts.artist : (song.artist || '');
   const title = opts.title !== undefined ? opts.title : (song.title || '');
+  const duration = song.duration || 0;
 
   let lines = [];
   let synced = false;
@@ -819,7 +820,8 @@ async function loadLyrics(song, opts = {}) {
   try {
     const encArtist = encodeURIComponent(artist);
     const encTitle = encodeURIComponent(title);
-    const resp = await serverApi(`/api/lyrics/search?artist=${encArtist}&title=${encTitle}${sourceFilter ? `&source=${encodeURIComponent(sourceFilter)}` : ''}`);
+    const encDuration = duration ? `&duration=${duration}` : '';
+    const resp = await serverApi(`/api/lyrics/search?artist=${encArtist}&title=${encTitle}${encDuration}${sourceFilter ? `&source=${encodeURIComponent(sourceFilter)}` : ''}`);
     attempts = resp?.attempts || [];
     if (resp?.lyrics) {
       const parsed = parseLrc(resp.lyrics);

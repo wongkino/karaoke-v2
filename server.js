@@ -8,7 +8,7 @@ app.use(express.json({ limit: '10mb' }));
 
 const INVIDIOUS_INSTANCE = process.env.INVIDIOUS_INSTANCE || 'https://yt.chocolatemoo53.com';
 const PORT = process.env.PORT || 80;
-const LYRICS_PROVIDERS = (process.env.LYRICS_PROVIDERS || 'netease,textyl,lrclib,lyricsovh,lyrist')
+const LYRICS_PROVIDERS = (process.env.LYRICS_PROVIDERS || 'netease,unison,lrclib,lyricsovh,lyrist,textyl')
   .split(',')
   .map(s => s.trim().toLowerCase())
   .filter(Boolean);
@@ -183,6 +183,7 @@ app.get('/api/youtube/search', async (req, res) => {
         snippet: {
           title: item.title,
           channelTitle: item.author,
+          duration: item.lengthSeconds || 0,
           thumbnails: {
             default: { url: item.videoThumbnails?.[item.videoThumbnails.length - 1]?.url || `${INVIDIOUS_INSTANCE}/vi/${item.videoId}` },
             high: { url: item.videoThumbnails?.[0]?.url || `${INVIDIOUS_INSTANCE}/vi/${item.videoId}` }
@@ -301,13 +302,75 @@ async function lyricsLyrist(artist, title) {
   return { lyrics: data.lyrics, source: 'lyrist' };
 }
 
+function decodeHtmlEntities(text) {
+  const map = {
+    '&lt;': '<', '&gt;': '>', '&amp;': '&', '&quot;': '"', '&apos;': "'",
+    '&#39;': "'", '&#34;': '"'
+  };
+  return text.replace(/&(?:#[0-9]+|#x[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);/g, (m) => map[m] || m);
+}
+
+function parseTtmlTime(t) {
+  if (!t) return null;
+  const s = t.trim();
+  const parts = s.split(':').map(Number);
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 1) return parts[0];
+  return null;
+}
+
+function ttmlToLrc(ttml) {
+  if (!ttml) return null;
+  const decoded = decodeHtmlEntities(ttml);
+  const lines = [];
+  const re = /<p[^>]*\bbegin=["']([^"']+)["'][^>]*>(.*?)<\/p>/gi;
+  let m;
+  while ((m = re.exec(decoded)) !== null) {
+    const sec = parseTtmlTime(m[1]);
+    if (sec === null) continue;
+    const text = m[2].replace(/<[^>]+>/g, '').trim();
+    if (!text) continue;
+    const mm = Math.floor(sec / 60);
+    const ss = (sec % 60).toFixed(2).padStart(5, '0');
+    lines.push(`[${mm}:${ss}] ${text}`);
+  }
+  return lines.length ? lines.join('\n') : null;
+}
+
+async function lyricsUnison(artist, title, duration = 0) {
+  const url = new URL('https://unison.boidu.dev/lyrics');
+  url.searchParams.set('artist', artist);
+  url.searchParams.set('song', title);
+  if (duration > 0) url.searchParams.set('duration', String(duration));
+
+  const res = await fetch(url.toString(), {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+    }
+  });
+  if (!res.ok) return null;
+  const data = await res.json().catch(() => ({}));
+  if (data.error || !data.data?.lyrics) return null;
+
+  const { format, lyrics } = data.data;
+  if (format === 'ttml') {
+    const lrc = ttmlToLrc(lyrics);
+    if (lrc) return { lyrics: lrc, source: 'unison' };
+    const plain = decodeHtmlEntities(lyrics).replace(/<[^>]+>/g, '').replace(/\s+/g, '\n').trim();
+    return plain ? { lyrics: plain, source: 'unison' } : null;
+  }
+  return { lyrics, source: 'unison' };
+}
+
 function providerLabel(name) {
   const labels = {
     lrclib: 'LRCLIB',
     lyricsovh: 'Lyrics.ovh',
     netease: '網易雲音樂',
     textyl: 'Textyl.co',
-    lyrist: 'Lyrist'
+    lyrist: 'Lyrist',
+    unison: 'Unison'
   };
   return labels[name] || name;
 }
@@ -318,13 +381,14 @@ const lyricsProviders = {
   netease: lyricsNetease,
   textyl: lyricsTextyl,
   lyrist: lyricsLyrist,
+  unison: lyricsUnison,
 };
 
-async function runLyricsProvider(name, artist, title) {
+async function runLyricsProvider(name, artist, title, duration = 0) {
   const provider = lyricsProviders[name];
   if (!provider) return { result: null, attempt: { provider: name, label: providerLabel(name), found: false, error: 'unknown provider' } };
   try {
-    const result = await provider(artist, title);
+    const result = await provider(artist, title, duration);
     if (result?.lyrics) {
       return {
         result,
@@ -346,10 +410,11 @@ app.get('/api/lyrics/search', async (req, res) => {
   if (!artist && !title) return res.status(400).json({ error: 'missing artist or title' });
 
   const source = (req.query.source || '').trim().toLowerCase();
+  const duration = Number(req.query.duration) || 0;
   const attempts = [];
 
   if (source) {
-    const { result, attempt } = await runLyricsProvider(source, artist, title);
+    const { result, attempt } = await runLyricsProvider(source, artist, title, duration);
     attempts.push(attempt);
     if (result?.lyrics) {
       return res.json({ lyrics: result.lyrics, source: result.source, attempts });
@@ -359,7 +424,7 @@ app.get('/api/lyrics/search', async (req, res) => {
 
   let plainResult = null;
   for (const name of LYRICS_PROVIDERS) {
-    const { result, attempt } = await runLyricsProvider(name, artist, title);
+    const { result, attempt } = await runLyricsProvider(name, artist, title, duration);
     attempts.push(attempt);
     if (result?.lyrics) {
       if (hasTimestamp(result.lyrics)) {
