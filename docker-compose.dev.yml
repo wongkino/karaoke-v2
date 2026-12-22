@@ -1,0 +1,20 @@
+services:
+  karaoke:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    image: karaokeplayer:dev
+    container_name: karaokeplayer-dev
+    ports:
+      - "8080:80"
+    env_file:
+      - .env
+    environment:
+      - NODE_ENV=development
+      - PORT=80
+    volumes:
+      - ./public:/app/public:ro
+      - ./server.js:/app/server.js:ro
+      - ./package.json:/app/package.json:ro
+      - ./package-lock.json:/app/package-lock.json:ro
+    restart: unless-stopped

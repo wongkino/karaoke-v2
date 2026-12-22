@@ -1,0 +1,10 @@
+services:
+  karaoke:
+    build: .
+    image: karaokeplayer:dev
+    container_name: karaokeplayer
+    ports:
+      - "8080:80"
+    env_file:
+      - .env
+    restart: unless-stopped

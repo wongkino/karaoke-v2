@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#09090b">
+  <title>卡拉ok歌詞播放器</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <svg style="display: none" aria-hidden="true">
+    <defs>
+      <symbol id="icon-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></symbol>
+      <symbol id="icon-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></symbol>
+      <symbol id="icon-play" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="5 3 19 12 5 21 5 3"></polygon></symbol>
+      <symbol id="icon-pause" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></symbol>
+      <symbol id="icon-skip-back" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="19 20 9 12 19 4 19 20"></polygon><line x1="5" y1="19" x2="5" y2="5"></line></symbol>
+      <symbol id="icon-skip-forward" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" y1="5" x2="19" y2="19"></line></symbol>
+      <symbol id="icon-volume-high" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></symbol>
+      <symbol id="icon-volume-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></symbol>
+      <symbol id="icon-list-music" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15V6"></path><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"></path><path d="M12 12V3"></path><path d="M10.5 15a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"></path><path d="M18.5 6 12 3 3.5 7.5"></path></symbol>
+      <symbol id="icon-log-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></symbol>
+      <symbol id="icon-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path><path d="M12 5v14"></path></symbol>
+      <symbol id="icon-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></symbol>
+      <symbol id="icon-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path></symbol>
+      <symbol id="icon-arrow-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"></path></symbol>
+      <symbol id="icon-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></symbol>
+      <symbol id="icon-fullscreen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M16 21h3a2 2 0 0 0 2-2v-3"></path></symbol>
+      <symbol id="icon-fullscreen-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6"></path><path d="M10 10 3.5 3.5"></path><path d="M20 10h-6V4"></path><path d="M14 14l6.5 6.5"></path><path d="M14 10h6v-4"></path><path d="M10 14H4v4"></path></symbol>
+      <symbol id="icon-maximize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></symbol>
+    </defs>
+  </svg>
+
+  <div id="app">
+    <!-- Splash / connection screen -->
+    <section id="login-screen" class="screen active">
+      <div class="login-card">
+        <div class="brand">
+          <div class="logo" aria-hidden="true">
+            <svg width="28" height="28"><use href="#icon-list-music"></use></svg>
+          </div>
+          <h1>卡拉ok歌詞播放器</h1>
+          <p class="subtitle">共享點歌系統</p>
+        </div>
+        <div id="env-login-message" class="env-login-message" aria-live="polite">
+          <div class="spinner" aria-hidden="true"></div>
+          <p>正在連接音樂伺服器…</p>
+        </div>
+        <p class="form-error" id="login-error" role="alert" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <!-- Player -->
+    <section id="player-screen" class="screen">
+      <header class="top-bar">
+        <div class="left">
+          <button id="queue-toggle" class="btn-ghost" aria-label="開啟播放列表" aria-pressed="false">
+            <svg width="20" height="20"><use href="#icon-list-music"></use></svg>
+            <span>列表</span>
+          </button>
+          <button id="library-btn" class="btn-ghost" aria-label="瀏覽音樂庫">
+            <svg width="18" height="18"><use href="#icon-grid"></use></svg>
+            <span>瀏覽</span>
+          </button>
+        </div>
+        <div class="search-box">
+          <input type="search" id="search-input" placeholder="搜尋歌曲、藝人…" autocomplete="off">
+          <button id="search-btn" class="btn-icon" aria-label="搜尋">
+            <svg width="18" height="18"><use href="#icon-search"></use></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="main">
+        <aside class="queue-panel" id="queue-panel" aria-hidden="true">
+          <div class="queue-header">
+            <h2>播放列表</h2>
+            <button id="clear-queue" class="btn-icon-danger" aria-label="清空列表">
+              <svg width="18" height="18"><use href="#icon-trash"></use></svg>
+            </button>
+          </div>
+          <ol id="queue-list" class="queue-list"></ol>
+          <p class="empty-state" id="queue-empty">播放列表是空的，搜尋一首歌加入。</p>
+        </aside>
+
+        <section class="lyrics-stage" id="lyrics-stage" aria-label="歌詞">
+          <div class="lyrics-bg no-cover" id="lyrics-bg" aria-hidden="true"></div>
+          <div class="lyrics-content" id="lyrics-content">
+            <p class="empty-lyrics">選擇一首歌開始播放，歌詞會即時同步顯示。</p>
+          </div>
+          <div class="lyrics-offset" id="lyrics-offset" aria-label="歌詞時間調整">
+            <button id="lyrics-offset-minus" class="btn-ghost" aria-label="歌詞延後">−</button>
+            <span id="lyrics-offset-value">0.0s</span>
+            <button id="lyrics-offset-plus" class="btn-ghost" aria-label="歌詞提前">+</button>
+          </div>
+          <div class="youtube-player hidden" id="youtube-player" aria-hidden="true">
+            <div id="youtube-player-inner"></div>
+          </div>
+        </section>
+      </main>
+
+      <section class="search-results" id="search-results" aria-hidden="true">
+        <div class="search-results-header">
+          <div class="panel-top">
+            <button id="browse-back" class="btn-icon hidden" aria-label="返回">
+              <svg width="20" height="20"><use href="#icon-arrow-left"></use></svg>
+            </button>
+            <h2 id="panel-title">搜尋結果</h2>
+            <button id="close-search" class="btn-icon" aria-label="關閉">
+              <svg width="20" height="20"><use href="#icon-x"></use></svg>
+            </button>
+          </div>
+          <div class="tabs" id="browse-tabs">
+            <button class="tab active" data-mode="search">搜尋</button>
+            <button class="tab" data-mode="artists">藝人</button>
+            <button class="tab" data-mode="songs">隨機歌曲</button>
+            <button class="tab" data-mode="youtube">YouTube</button>
+          </div>
+        </div>
+        <ul id="search-results-list" class="search-results-list"></ul>
+        <p class="empty-state" id="search-empty">輸入關鍵字並按 Enter 或點選搜尋。</p>
+      </section>
+
+      <div class="qr-corner" id="qr-corner">
+        <img id="qr-corner-img" src="" alt="點歌 QR Code">
+        <span class="qr-corner-label">掃碼點歌</span>
+      </div>
+
+      <footer class="player-bar">
+        <div class="now-playing">
+          <div class="cover" id="cover-art" aria-hidden="true"></div>
+          <div class="meta">
+            <div class="title" id="track-title">—</div>
+            <div class="artist" id="track-artist">—</div>
+          </div>
+        </div>
+
+        <div class="transport">
+          <div class="transport-buttons">
+            <button id="prev-btn" class="btn-icon" aria-label="上一首">
+              <svg width="22" height="22"><use href="#icon-skip-back"></use></svg>
+            </button>
+            <button id="play-btn" class="btn-play" aria-label="播放">
+              <svg id="play-icon" width="28" height="28"><use href="#icon-play"></use></svg>
+              <svg id="pause-icon" width="28" height="28" class="hidden"><use href="#icon-pause"></use></svg>
+            </button>
+            <button id="next-btn" class="btn-icon" aria-label="下一首">
+              <svg width="22" height="22"><use href="#icon-skip-forward"></use></svg>
+            </button>
+          </div>
+        </div>
+        <div class="progress-wrap">
+          <span id="current-time" class="time">0:00</span>
+          <input type="range" id="progress-bar" min="0" max="0" value="0" step="1" aria-label="播放進度">
+          <span id="total-time" class="time">0:00</span>
+        </div>
+
+        <div class="extra">
+          <button id="mv-toggle" class="btn-icon hidden" aria-label="切換 MV 顯示" aria-pressed="true">
+            <span>MV</span>
+          </button>
+          <button id="lyrics-toggle" class="btn-icon hidden" aria-label="切換歌詞顯示" aria-pressed="true">
+            <span>詞</span>
+          </button>
+          <button id="fullscreen-btn" class="btn-icon" aria-label="全螢幕">
+            <svg id="fullscreen-icon" width="20" height="20"><use href="#icon-fullscreen"></use></svg>
+            <svg id="fullscreen-exit-icon" width="20" height="20" class="hidden"><use href="#icon-fullscreen-exit"></use></svg>
+          </button>
+          <div class="volume" id="volume-control">
+            <button id="mute-btn" class="btn-icon" aria-label="靜音">
+              <svg id="volume-icon" width="20" height="20"><use href="#icon-volume-high"></use></svg>
+              <svg id="mute-icon" width="20" height="20" class="hidden"><use href="#icon-volume-x"></use></svg>
+            </button>
+            <input type="range" id="volume-bar" min="0" max="1" step="0.05" value="1" aria-label="音量">
+          </div>
+        </div>
+      </footer>
+
+      <audio id="audio" crossorigin="anonymous"></audio>
+    </section>
+  </div>
+
+  <script src="opencc-js.full.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
