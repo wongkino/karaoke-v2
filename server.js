@@ -7,7 +7,7 @@ app.use(express.json({ limit: '10mb' }));
 
 const INVIDIOUS_INSTANCE = process.env.INVIDIOUS_INSTANCE || 'https://yt.chocolatemoo53.com';
 const PORT = process.env.PORT || 80;
-const LYRICS_PROVIDERS = (process.env.LYRICS_PROVIDERS || 'lrclib,lyricsovh,netease')
+const LYRICS_PROVIDERS = (process.env.LYRICS_PROVIDERS || 'netease,textyl,lrclib,lyricsovh,lyrist')
   .split(',')
   .map(s => s.trim().toLowerCase())
   .filter(Boolean);
@@ -253,11 +253,46 @@ async function lyricsNetease(artist, title) {
   return { lyrics: text, source: 'netease' };
 }
 
+async function lyricsTextyl(artist, title) {
+  const q = encodeURIComponent(`${artist} ${title}`.trim());
+  const url = `https://api.textyl.co/api/lyrics?q=${q}`;
+  const res = await fetch(url, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+    }
+  });
+  if (!res.ok) return null;
+  const data = await res.json();
+  if (!Array.isArray(data) || !data.length) return null;
+  const lines = data.map(line => {
+    const sec = Number(line.seconds) || 0;
+    const mm = Math.floor(sec / 60);
+    const ss = (sec % 60).toFixed(2).padStart(5, '0');
+    return `[${mm}:${ss}] ${line.lyrics || ''}`;
+  });
+  return { lyrics: lines.join('\n'), source: 'textyl' };
+}
+
+async function lyricsLyrist(artist, title) {
+  const url = `https://lyrist.vercel.app/lyrics/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`;
+  const res = await fetch(url, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+    }
+  });
+  if (!res.ok) return null;
+  const data = await res.json().catch(() => ({}));
+  if (!data.lyrics) return null;
+  return { lyrics: data.lyrics, source: 'lyrist' };
+}
+
 function providerLabel(name) {
   const labels = {
     lrclib: 'LRCLIB',
     lyricsovh: 'Lyrics.ovh',
-    netease: '網易雲音樂'
+    netease: '網易雲音樂',
+    textyl: 'Textyl.co',
+    lyrist: 'Lyrist'
   };
   return labels[name] || name;
 }
@@ -272,6 +307,8 @@ app.get('/api/lyrics/search', async (req, res) => {
     lrclib: lyricsLrclib,
     lyricsovh: lyricsLyricsOvh,
     netease: lyricsNetease,
+    textyl: lyricsTextyl,
+    lyrist: lyricsLyrist,
   };
 
   const attempts = [];
