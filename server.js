@@ -1,6 +1,7 @@
 const express = require('express');
 const qrcode = require('qrcode');
 const path = require('path');
+const https = require('https');
 
 const app = express();
 app.use(express.json({ limit: '10mb' }));
@@ -253,24 +254,38 @@ async function lyricsNetease(artist, title) {
   return { lyrics: text, source: 'netease' };
 }
 
+function fetchTextIgnoreTls(url, opts = {}) {
+  return new Promise((resolve, reject) => {
+    https.get(url, { headers: opts.headers, rejectUnauthorized: false }, (res) => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => resolve(Buffer.concat(chunks).toString()));
+    }).on('error', reject);
+  });
+}
+
 async function lyricsTextyl(artist, title) {
   const q = encodeURIComponent(`${artist} ${title}`.trim());
   const url = `https://api.textyl.co/api/lyrics?q=${q}`;
-  const res = await fetch(url, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-    }
-  });
-  if (!res.ok) return null;
-  const data = await res.json();
-  if (!Array.isArray(data) || !data.length) return null;
-  const lines = data.map(line => {
-    const sec = Number(line.seconds) || 0;
-    const mm = Math.floor(sec / 60);
-    const ss = (sec % 60).toFixed(2).padStart(5, '0');
-    return `[${mm}:${ss}] ${line.lyrics || ''}`;
-  });
-  return { lyrics: lines.join('\n'), source: 'textyl' };
+  try {
+    const text = await fetchTextIgnoreTls(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+      }
+    });
+    const data = JSON.parse(text);
+    if (!Array.isArray(data) || !data.length) return null;
+    const lines = data.map(line => {
+      const sec = Number(line.seconds) || 0;
+      const mm = Math.floor(sec / 60);
+      const ss = (sec % 60).toFixed(2).padStart(5, '0');
+      return `[${mm}:${ss}] ${line.lyrics || ''}`;
+    });
+    return { lyrics: lines.join('\n'), source: 'textyl' };
+  } catch (err) {
+    console.warn('Textyl fetch failed', err.message);
+    return null;
+  }
 }
 
 async function lyricsLyrist(artist, title) {
