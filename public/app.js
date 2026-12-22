@@ -1,70 +1,7 @@
 /*
- * 卡拉ok歌詞播放器
- * 純 HTML/CSS/JS，直接呼叫 Navidrome 的 Subsonic / OpenSubsonic API。
+ * YouTube 卡拉ok v2
+ * 純 YouTube 在線模式，無需 Navidrome。
  */
-
-// --- MD5 (for Subsonic token auth) ---
-function md5(str) {
-  const bytes = new TextEncoder().encode(String(str));
-  const len = bytes.length;
-  const paddedLen = ((len + 9 + 63) >> 6) << 6;
-  const padded = new Uint8Array(paddedLen);
-  padded.set(bytes);
-  padded[len] = 0x80;
-  const totalBits = len * 8;
-  const view = new DataView(padded.buffer);
-  view.setUint32(paddedLen - 8, totalBits >>> 0, true);
-  view.setUint32(paddedLen - 4, Math.floor(totalBits / 0x100000000), true);
-
-  const rotateLeft = (n, b) => ((n << b) | (n >>> (32 - b))) >>> 0;
-  const F = (x, y, z) => (x & y) | (~x & z);
-  const G = (x, y, z) => (x & z) | (y & ~z);
-  const H = (x, y, z) => x ^ y ^ z;
-  const I = (x, y, z) => y ^ (x | ~z);
-
-  const K = new Uint32Array(64);
-  for (let i = 0; i < 64; i++) {
-    K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296);
-  }
-  const S = [
-    [7, 12, 17, 22], [5, 9, 14, 20], [4, 11, 16, 23], [6, 10, 15, 21]
-  ];
-
-  let A = 0x67452301, B = 0xefcdab89, C = 0x98badcfe, D = 0x10325476;
-
-  for (let off = 0; off < paddedLen; off += 64) {
-    const M = new Uint32Array(16);
-    for (let i = 0; i < 16; i++) {
-      M[i] = view.getUint32(off + i * 4, true);
-    }
-    let a = A, b = B, c = C, d = D;
-    for (let i = 0; i < 64; i++) {
-      let f, g;
-      if (i < 16) { f = F(b, c, d); g = i; }
-      else if (i < 32) { f = G(b, c, d); g = (5 * i + 1) % 16; }
-      else if (i < 48) { f = H(b, c, d); g = (3 * i + 5) % 16; }
-      else { f = I(b, c, d); g = (7 * i) % 16; }
-      const tmp = d;
-      d = c;
-      c = b;
-      b = (b + rotateLeft((a + f + K[i] + M[g]) >>> 0, S[i >> 4][i & 3])) >>> 0;
-      a = tmp;
-    }
-    A = (A + a) >>> 0;
-    B = (B + b) >>> 0;
-    C = (C + c) >>> 0;
-    D = (D + d) >>> 0;
-  }
-
-  const words = [A, B, C, D];
-  let hex = '';
-  for (const w of words) {
-    for (let i = 0; i < 4; i++) {
-      hex += ('0' + ((w >>> (i * 8)) & 0xff).toString(16)).slice(-2);
-    }
-  }
-  return hex;
-}
 
 // --- State & refs ---
 const state = {
@@ -82,7 +19,6 @@ const state = {
   controller: false,
   mvEnabled: true,
   lyricsEnabled: true,
-  activeDownloads: new Map(),
 };
 
 const el = {};
@@ -114,11 +50,6 @@ function toSC(text) {
 
 // --- Helpers ---
 function $(sel) { return document.querySelector(sel); }
-function generateSalt() {
-  const buf = new Uint8Array(8);
-  crypto.getRandomValues(buf);
-  return Array.from(buf).map(b => b.toString(16).padStart(2, '0')).join('');
-}
 
 function debounce(fn, wait) {
   let t;
@@ -126,35 +57,6 @@ function debounce(fn, wait) {
     clearTimeout(t);
     t = setTimeout(() => fn.apply(this, args), wait);
   };
-}
-
-function apiUrl(endpoint, params = {}) {
-  const url = new URL(`/api/navidrome/${endpoint}`, window.location.origin);
-  url.searchParams.set('v', '1.16.0');
-  url.searchParams.set('c', 'NavidromeKaraoke');
-  url.searchParams.set('f', 'json');
-  for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== null) url.searchParams.set(k, v);
-  }
-  return url;
-}
-
-async function api(endpoint, params = {}) {
-  const url = apiUrl(endpoint, params).toString();
-  const res = await fetch(url);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(`HTTP ${res.status}: ${text}`);
-  }
-  const data = await res.json();
-  const resp = data['subsonic-response'];
-  if (!resp) throw new Error('Invalid response');
-  if (resp.status !== 'ok') {
-    const msg = resp.error?.message || 'API error';
-    const code = resp.error?.code || '';
-    throw new Error(`Navidrome ${code}: ${msg}`);
-  }
-  return resp;
 }
 
 async function serverApi(path, opts = {}) {
@@ -223,14 +125,9 @@ function showError(msg) {
 }
 
 async function connectServer() {
-  try {
-    await api('ping');
-    setScreen('player');
-    startSync();
-    if (!state.controller) startIdleWatcher();
-  } catch (err) {
-    showError('無法連接後端：' + (err.message || '請檢查 Docker 是否已啟動'));
-  }
+  setScreen('player');
+  startSync();
+  if (!state.controller) startIdleWatcher();
 }
 
 // --- Search / Browse ---
@@ -276,75 +173,26 @@ function onBrowseTabClick(e) {
 }
 
 function switchBrowseMode(mode) {
-  state.browseMode = mode;
+  state.browseMode = 'youtube';
   state.browseContext = null;
   updateTabsUI();
   el.searchResultsList.innerHTML = '';
   el.searchEmpty.classList.remove('hidden');
-  if (mode === 'search') {
-    setPanelTitle('搜尋結果', false);
-    el.searchEmpty.textContent = '輸入關鍵字並按 Enter 或點選搜尋。';
-    return;
-  }
-  if (mode === 'youtube') {
-    setPanelTitle('YouTube', false);
-    el.searchEmpty.textContent = '輸入關鍵字並按 Enter 搜尋 YouTube。';
-    return;
-  }
-  const title = mode === 'artists' ? '藝人' : '隨機歌曲';
-  setPanelTitle(title, false);
-  loadBrowse(mode);
+  setPanelTitle('YouTube', false);
+  el.searchEmpty.textContent = '輸入關鍵字並按 Enter 搜尋 YouTube。';
 }
 
 function onBrowseBack() {
   state.browseContext = null;
-  const titleMap = {
-    artists: '藝人',
-    songs: '隨機歌曲',
-    youtube: 'YouTube',
-    search: '搜尋結果'
-  };
-  setPanelTitle(titleMap[state.browseMode] || '瀏覽', false);
-  loadBrowse(state.browseMode);
-}
-
-async function loadBrowse(mode) {
-  if (mode === 'artists') await loadArtists();
-  else if (mode === 'songs') await loadRandomSongs();
-  else if (mode === 'youtube') {
-    // youtube search is triggered by doSearch
-  }
+  setPanelTitle('YouTube', false);
 }
 
 async function doSearch() {
   const query = el.searchInput.value.trim();
   if (!query) return;
-  if (state.browseMode === 'youtube') {
-    await doYoutubeSearch(query);
-    return;
-  }
-  switchBrowseMode('search');
+  switchBrowseMode('youtube');
   openSearch();
-  el.searchEmpty.textContent = '搜尋中…';
-
-  // 同時搜尋原始、繁體、簡體版本，令搜尋不分簡繁
-  const queries = Array.from(new Set([query, toTC(query), toSC(query)]).values()).filter(Boolean);
-
-  try {
-    const results = await Promise.allSettled(
-      queries.map(q => api('search2', { query: q, songCount: 50, songOffset: 0 }))
-    );
-    const merged = new Map();
-    for (const r of results) {
-      if (r.status !== 'fulfilled') continue;
-      for (const song of r.value?.searchResult2?.song || []) {
-        if (!merged.has(song.id)) merged.set(song.id, song);
-      }
-    }
-    renderSearchResults(Array.from(merged.values()));
-  } catch (err) {
-    el.searchEmpty.textContent = '搜尋失敗：' + err.message;
-  }
+  await doYoutubeSearch(query);
 }
 
 async function doYoutubeSearch(query) {
@@ -407,201 +255,9 @@ function renderYoutubeResults(items) {
     action.addEventListener('click', (e) => { e.stopPropagation(); addToQueue(song, !state.controller); });
     li.appendChild(action);
 
-    const downloadBtn = document.createElement('button');
-    downloadBtn.className = 'btn-icon download';
-    downloadBtn.setAttribute('aria-label', '下載並播放');
-    downloadBtn.innerHTML = '<svg width="18" height="18"><use href="#icon-download"></use></svg>';
-    downloadBtn.addEventListener('click', (e) => { e.stopPropagation(); downloadAndPlay(song, downloadBtn); });
-    li.appendChild(downloadBtn);
-
     li.addEventListener('click', () => addToQueue(song, !state.controller));
     li.addEventListener('keydown', (e) => { if (e.key === 'Enter') addToQueue(song, !state.controller); });
     el.searchResultsList.appendChild(li);
-  }
-}
-
-function renderSearchResults(songs, opts = {}) {
-  el.searchResultsList.innerHTML = '';
-  if (!songs.length) {
-    el.searchEmpty.textContent = opts.emptyText || '找不到符合的歌曲。';
-    el.searchEmpty.classList.remove('hidden');
-    return;
-  }
-  el.searchEmpty.classList.add('hidden');
-  if (opts.title) setPanelTitle(opts.title, !!opts.showBack);
-  for (const song of songs) {
-    const li = document.createElement('li');
-    li.tabIndex = 0;
-    li.dataset.id = song.id;
-
-    const thumb = document.createElement('img');
-    thumb.className = 'thumb';
-    thumb.alt = '';
-    thumb.src = song.coverArt ? coverUrl(song.coverArt) : placeholderCover();
-    li.appendChild(thumb);
-
-    const info = document.createElement('div');
-    info.className = 'info';
-    const title = document.createElement('div');
-    title.className = 'title';
-    title.textContent = toTC(song.title) || '未知歌曲';
-    const meta = document.createElement('div');
-    meta.className = 'meta';
-    meta.textContent = toTC([song.artist, song.album].filter(Boolean).join(' · ')) || '—';
-    if (song.duration) meta.textContent += ` · ${formatTime(song.duration)}`;
-    info.appendChild(title);
-    info.appendChild(meta);
-    li.appendChild(info);
-
-    const action = document.createElement('button');
-    action.className = 'btn-icon';
-    action.setAttribute('aria-label', '加入播放列表');
-    action.innerHTML = '<svg width="18" height="18"><use href="#icon-plus"></use></svg>';
-    action.addEventListener('click', (e) => { e.stopPropagation(); addToQueue(song, !state.controller); });
-    li.appendChild(action);
-
-    li.addEventListener('click', () => addToQueue(song, !state.controller));
-    li.addEventListener('keydown', (e) => { if (e.key === 'Enter') addToQueue(song, !state.controller); });
-    el.searchResultsList.appendChild(li);
-  }
-}
-
-function renderAlbums(albums) {
-  el.searchResultsList.innerHTML = '';
-  if (!albums.length) {
-    el.searchEmpty.textContent = '沒有專輯。';
-    el.searchEmpty.classList.remove('hidden');
-    return;
-  }
-  el.searchEmpty.classList.add('hidden');
-  for (const album of albums) {
-    const li = document.createElement('li');
-    li.tabIndex = 0;
-
-    const thumb = document.createElement('img');
-    thumb.className = 'thumb';
-    thumb.alt = '';
-    thumb.src = album.coverArt ? coverUrl(album.coverArt) : placeholderCover();
-    li.appendChild(thumb);
-
-    const info = document.createElement('div');
-    info.className = 'info';
-    const title = document.createElement('div');
-    title.className = 'title';
-    title.textContent = toTC(album.name) || '未知專輯';
-    const meta = document.createElement('div');
-    meta.className = 'meta';
-    meta.textContent = toTC(album.artist) || '—';
-    if (album.year) meta.textContent += ` · ${album.year}`;
-    info.appendChild(title);
-    info.appendChild(meta);
-    li.appendChild(info);
-
-    li.addEventListener('click', () => loadAlbumSongs(album));
-    li.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadAlbumSongs(album); });
-    el.searchResultsList.appendChild(li);
-  }
-}
-
-async function loadAlbumSongs(album) {
-  state.browseContext = { type: 'album', id: album.id };
-  el.searchResultsList.innerHTML = '';
-  el.searchEmpty.textContent = '載入歌曲中…';
-  el.searchEmpty.classList.remove('hidden');
-  try {
-    const resp = await api('getAlbum', { id: album.id });
-    const songs = resp?.album?.song || [];
-    renderSearchResults(songs, {
-      title: (toTC(album.name) || '專輯歌曲'),
-      emptyText: '這張專輯沒有歌曲。',
-      showBack: true
-    });
-  } catch (err) {
-    el.searchEmpty.textContent = '載入歌曲失敗：' + err.message;
-  }
-}
-
-async function loadArtists() {
-  el.searchResultsList.innerHTML = '';
-  el.searchEmpty.textContent = '載入藝人中…';
-  el.searchEmpty.classList.remove('hidden');
-  try {
-    const resp = await api('getArtists');
-    const artists = [];
-    for (const index of resp?.artists?.index || []) {
-      for (const artist of index.artist || []) artists.push(artist);
-    }
-    renderArtists(artists);
-  } catch (err) {
-    el.searchEmpty.textContent = '載入藝人失敗：' + err.message;
-  }
-}
-
-function renderArtists(artists) {
-  el.searchResultsList.innerHTML = '';
-  if (!artists.length) {
-    el.searchEmpty.textContent = '沒有藝人。';
-    el.searchEmpty.classList.remove('hidden');
-    return;
-  }
-  el.searchEmpty.classList.add('hidden');
-  for (const artist of artists) {
-    const li = document.createElement('li');
-    li.tabIndex = 0;
-
-    const thumb = document.createElement('div');
-    thumb.className = 'thumb';
-    thumb.style.display = 'grid';
-    thumb.style.placeItems = 'center';
-    thumb.style.background = 'var(--surface-2)';
-    thumb.innerHTML = '<svg width="20" height="20"><use href="#icon-list-music"></use></svg>';
-    li.appendChild(thumb);
-
-    const info = document.createElement('div');
-    info.className = 'info';
-    const title = document.createElement('div');
-    title.className = 'title';
-    title.textContent = toTC(artist.name) || '未知藝人';
-    const meta = document.createElement('div');
-    meta.className = 'meta';
-    meta.textContent = `${artist.albumCount || 0} 張專輯`;
-    info.appendChild(title);
-    info.appendChild(meta);
-    li.appendChild(info);
-
-    li.addEventListener('click', () => loadArtistAlbums(artist));
-    li.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadArtistAlbums(artist); });
-    el.searchResultsList.appendChild(li);
-  }
-}
-
-async function loadArtistAlbums(artist) {
-  state.browseContext = { type: 'artist', id: artist.id };
-  el.searchResultsList.innerHTML = '';
-  el.searchEmpty.textContent = '載入專輯中…';
-  el.searchEmpty.classList.remove('hidden');
-  try {
-    const resp = await api('getArtist', { id: artist.id });
-    renderAlbums(resp?.artist?.album || []);
-    setPanelTitle(toTC(artist.name) || '藝人專輯', true);
-  } catch (err) {
-    el.searchEmpty.textContent = '載入專輯失敗：' + err.message;
-  }
-}
-
-async function loadRandomSongs() {
-  el.searchResultsList.innerHTML = '';
-  el.searchEmpty.textContent = '載入歌曲中…';
-  el.searchEmpty.classList.remove('hidden');
-  try {
-    const resp = await api('getRandomSongs', { size: 500 });
-    renderSearchResults(resp?.randomSongs?.song || [], {
-      title: '隨機歌曲',
-      emptyText: '沒有歌曲。',
-      showBack: false
-    });
-  } catch (err) {
-    el.searchEmpty.textContent = '載入歌曲失敗：' + err.message;
   }
 }
 
@@ -677,161 +333,6 @@ async function addToQueue(song, playNow = false) {
 
 function youtubeUrl(id) {
   return `https://www.youtube.com/watch?v=${id}`;
-}
-
-function setDownloadButton(btn, phase, detail = '') {
-  if (!btn) return;
-  if (phase === 'idle') {
-    btn.disabled = false;
-    btn.classList.remove('downloading');
-    btn.innerHTML = '<svg width="18" height="18"><use href="#icon-download"></use></svg>';
-    btn.setAttribute('aria-label', '下載並播放');
-  } else if (phase === 'preparing' || phase === 'pending' || phase === 'queued' || phase === 'downloading' || phase === 'postprocessing') {
-    btn.disabled = true;
-    btn.classList.add('downloading');
-    const pct = detail ? ` ${detail}` : '';
-    btn.innerHTML = `<span class="dl-spinner"></span><span class="dl-label">下載中${pct}</span>`;
-    btn.setAttribute('aria-label', `下載中${pct}`);
-  } else if (phase === 'scan') {
-    btn.disabled = true;
-    btn.classList.add('downloading');
-    btn.innerHTML = `<span class="dl-spinner"></span><span class="dl-label">匯入中</span>`;
-    btn.setAttribute('aria-label', '匯入中');
-  } else if (phase === 'error') {
-    btn.disabled = false;
-    btn.classList.remove('downloading');
-    btn.innerHTML = '<svg width="18" height="18"><use href="#icon-download"></use></svg>';
-    btn.setAttribute('aria-label', `下載失敗：${detail}`);
-  }
-}
-
-function cleanupDownload(url) {
-  const info = state.activeDownloads.get(url);
-  if (info?.interval) clearInterval(info.interval);
-  state.activeDownloads.delete(url);
-}
-
-async function downloadAndPlay(song, btn) {
-  const url = youtubeUrl(song.id);
-  if (state.activeDownloads.has(url)) return;
-
-  state.activeDownloads.set(url, { btn, interval: null });
-  setDownloadButton(btn, 'pending');
-
-  try {
-    await serverApi('/api/metube/download', {
-      method: 'POST',
-      body: JSON.stringify({ url, title: song.title, artist: song.artist })
-    });
-  } catch (err) {
-    setDownloadButton(btn, 'error', err.message);
-    cleanupDownload(url);
-    return;
-  }
-
-  let finished = false;
-  const interval = setInterval(async () => {
-    try {
-      const status = await serverApi(`/api/metube/status?url=${encodeURIComponent(url)}`);
-      const phase = status.status;
-      const pct = status.percent ? `${Math.round(status.percent)}%` : '';
-
-      if (phase === 'finished') {
-        finished = true;
-        clearInterval(interval);
-        state.activeDownloads.get(url).interval = null;
-        await importDownloadedSong(song, btn, url);
-      } else if (phase === 'error') {
-        finished = true;
-        clearInterval(interval);
-        setDownloadButton(btn, 'error', status.error || status.msg || 'unknown');
-        cleanupDownload(url);
-      } else {
-        setDownloadButton(btn, phase, pct);
-      }
-    } catch (err) {
-      // keep polling; surface only on terminal states
-      console.warn('metube status poll', err);
-    }
-  }, 3000);
-
-  state.activeDownloads.get(url).interval = interval;
-
-  // Safety cleanup if the user leaves the panel
-  setTimeout(() => {
-    if (!finished) {
-      clearInterval(interval);
-      setDownloadButton(btn, 'error', 'timeout');
-      cleanupDownload(url);
-    }
-  }, 600000); // 10 min hard cap
-}
-
-async function importDownloadedSong(original, btn, url) {
-  setDownloadButton(btn, 'scan');
-  try {
-    await serverApi('/api/navidrome/scan', { method: 'POST' });
-  } catch (err) {
-    setDownloadButton(btn, 'error', err.message);
-    cleanupDownload(url);
-    return;
-  }
-
-  let scanned = false;
-  const scanTimer = setInterval(async () => {
-    try {
-      const status = await serverApi('/api/navidrome/scan-status');
-      const scanning = status?.['subsonic-response']?.scanStatus?.scanning;
-      if (!scanning) {
-        clearInterval(scanTimer);
-        scanned = true;
-        await findAndPlayImportedSong(original, btn, url);
-      }
-    } catch (err) {
-      console.warn('scan status poll', err);
-    }
-  }, 3000);
-
-  setTimeout(() => {
-    if (!scanned) {
-      clearInterval(scanTimer);
-      setDownloadButton(btn, 'error', 'scan timeout');
-      cleanupDownload(url);
-    }
-  }, 300000); // 5 min scan cap
-}
-
-async function findAndPlayImportedSong(original, btn, url) {
-  try {
-    const q = `${original.artist || ''} ${original.title || ''}`.trim();
-    const resp = await api('search3', { query: q, songCount: 20, artistCount: 0, albumCount: 0 });
-    const songs = resp?.searchResult3?.song || [];
-    const match = songs.find(s => {
-      const t = (s.title || '').toLowerCase();
-      const a = (s.artist || '').toLowerCase();
-      const ot = (original.title || '').toLowerCase();
-      const oa = (original.artist || '').toLowerCase();
-      return t.includes(ot) || ot.includes(t) || (a && (a.includes(oa) || oa.includes(a)));
-    }) || songs[0];
-
-    if (!match) throw new Error('掃描後找不到歌曲');
-
-    const song = {
-      id: match.id,
-      title: match.title,
-      artist: match.artist,
-      album: match.album,
-      coverArt: match.coverArt,
-      duration: match.duration
-    };
-
-    setDownloadButton(btn, 'idle');
-    cleanupDownload(url);
-    await addToQueue(song, true);
-  } catch (err) {
-    setDownloadButton(btn, 'error', err.message);
-    cleanupDownload(url);
-  }
 }
 
 async function removeFromQueue(idx) {
@@ -977,16 +478,8 @@ function toggleQueue() {
 }
 
 // --- Playback ---
-function coverUrl(coverArt, size = 300) {
-  return apiUrl('getCoverArt', { id: coverArt, size }).toString();
-}
-
 function placeholderCover() {
   return 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 1 1%22%3E%3Crect width=%221%22 height=%221%22 fill=%22%2327272a%22/%3E%3C/svg%3E';
-}
-
-function streamUrl(id) {
-  return apiUrl('stream', { id, format: 'raw' }).toString();
 }
 
 function resetNowPlaying() {
@@ -1004,10 +497,8 @@ function resetNowPlaying() {
   }
 }
 
-function coverImageSrc(song, size = 300) {
-  if (!song.coverArt) return placeholderCover();
-  if (song.isYoutube || /^https?:\/\//i.test(song.coverArt)) return song.coverArt;
-  return coverUrl(song.coverArt, size);
+function coverImageSrc(song) {
+  return song.coverArt || placeholderCover();
 }
 
 function setMvMode(isMv) {
@@ -1747,7 +1238,6 @@ function cacheElements() {
   el.searchResultsList = $('#search-results-list');
   el.searchEmpty = $('#search-empty');
   el.closeSearchBtn = $('#close-search');
-  el.libraryBtn = $('#library-btn');
   el.browseTabs = $('#browse-tabs');
   el.panelTitle = $('#panel-title');
   el.browseBack = $('#browse-back');
@@ -1791,7 +1281,6 @@ function bindEvents() {
   el.searchBtn.addEventListener('click', doSearch);
   el.searchInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(); });
   el.closeSearchBtn.addEventListener('click', closeSearch);
-  el.libraryBtn.addEventListener('click', () => openBrowse('artists'));
   el.browseTabs.addEventListener('click', onBrowseTabClick);
   el.browseBack.addEventListener('click', onBrowseBack);
 
@@ -1889,13 +1378,8 @@ async function init() {
   await checkController();
   if (state.controller) return;
 
-  try {
-    await api('ping');
-    setScreen('player');
-    startSync();
-  } catch (err) {
-    showError('連線失敗：' + (err.message || '無法連線'));
-  }
+  setScreen('player');
+  startSync();
 }
 
 init();

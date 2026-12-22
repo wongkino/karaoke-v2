@@ -1,8 +1,8 @@
 services:
-  karaoke:
+  karaoke-v2:
     build: .
-    image: karaokeplayer:dev
-    container_name: karaokeplayer
+    image: karaokeplayer-v2:latest
+    container_name: karaokeplayer-v2
     ports:
       - "8080:80"
     env_file:

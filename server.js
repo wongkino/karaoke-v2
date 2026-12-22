@@ -1,47 +1,16 @@
 const express = require('express');
 const qrcode = require('qrcode');
 const path = require('path');
-const { Readable } = require('stream');
 
 const app = express();
 app.use(express.json({ limit: '10mb' }));
 
-const ND_SERVER_URL = process.env.ND_SERVER_URL;
-const ND_API_KEY = process.env.ND_API_KEY;
 const INVIDIOUS_INSTANCE = process.env.INVIDIOUS_INSTANCE || 'https://yt.chocolatemoo53.com';
-const METUBE_URL = process.env.METUBE_URL || '';
-const METUBE_FOLDER = process.env.METUBE_FOLDER || 'YouTube';
-const ND_SCAN_TARGET = process.env.ND_SCAN_TARGET || '';
 const PORT = process.env.PORT || 80;
-const LYRICS_PROVIDERS = (process.env.LYRICS_PROVIDERS || 'navidrome,lrclib,lyricsovh,netease')
+const LYRICS_PROVIDERS = (process.env.LYRICS_PROVIDERS || 'lrclib,lyricsovh,netease')
   .split(',')
   .map(s => s.trim().toLowerCase())
   .filter(Boolean);
-
-function metubeUrl(path) {
-  return new URL(path, METUBE_URL.replace(/\/$/, '') + '/').toString();
-}
-
-async function ndRequest(endpoint, query = {}, method = 'GET', body = undefined) {
-  const target = new URL(`${ND_SERVER_URL}/rest/${endpoint}`);
-  for (const [k, v] of Object.entries(query)) {
-    if (Array.isArray(v)) {
-      for (const item of v) target.searchParams.append(k, item);
-    } else if (v !== undefined && v !== null) {
-      target.searchParams.set(k, v);
-    }
-  }
-  target.searchParams.set('apiKey', ND_API_KEY);
-  target.searchParams.set('v', '1.16.0');
-  target.searchParams.set('c', 'NavidromeKaraoke');
-  target.searchParams.set('f', 'json');
-  const res = await fetch(target.toString(), {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined
-  });
-  return res.json();
-}
 
 // Shared jukebox state
 const state = {
@@ -191,88 +160,6 @@ app.post('/api/control/seek', (req, res) => {
   res.json(state);
 });
 
-// Trigger Navidrome library scan after a download lands
-app.post('/api/navidrome/scan', async (req, res) => {
-  if (!ND_SERVER_URL || !ND_API_KEY) {
-    return res.status(503).json({ error: 'Navidrome not configured on server' });
-  }
-  try {
-    const query = {};
-    if (ND_SCAN_TARGET) query.target = ND_SCAN_TARGET;
-    const data = await ndRequest('startScan', query);
-    res.json(data);
-  } catch (err) {
-    console.error('Navidrome scan error', err);
-    res.status(502).json({ error: err.message });
-  }
-});
-
-app.get('/api/navidrome/scan-status', async (req, res) => {
-  if (!ND_SERVER_URL || !ND_API_KEY) {
-    return res.status(503).json({ error: 'Navidrome not configured on server' });
-  }
-  try {
-    const data = await ndRequest('getScanStatus');
-    res.json(data);
-  } catch (err) {
-    console.error('Navidrome scan status error', err);
-    res.status(502).json({ error: err.message });
-  }
-});
-
-// Proxy Navidrome API using backend credentials
-app.all('/api/navidrome/*', async (req, res) => {
-  if (!ND_SERVER_URL || !ND_API_KEY) {
-    return res.status(503).json({ error: 'Navidrome not configured on server' });
-  }
-  const endpoint = req.params[0];
-  const target = new URL(`${ND_SERVER_URL}/rest/${endpoint}`);
-  for (const [k, v] of Object.entries(req.query)) {
-    target.searchParams.set(k, v);
-  }
-  target.searchParams.set('apiKey', ND_API_KEY);
-  target.searchParams.set('v', '1.16.0');
-  target.searchParams.set('c', 'NavidromeKaraoke');
-  target.searchParams.set('f', 'json');
-
-  try {
-    const proxyReqHeaders = {
-      'Content-Type': req.headers['content-type'] || 'application/json'
-    };
-    if (req.headers['range']) proxyReqHeaders['Range'] = req.headers['range'];
-    if (req.headers['accept']) proxyReqHeaders['Accept'] = req.headers['accept'];
-    if (req.headers['user-agent']) proxyReqHeaders['User-Agent'] = req.headers['user-agent'];
-
-    const proxyRes = await fetch(target.toString(), {
-      method: req.method,
-      headers: proxyReqHeaders,
-      body: req.method === 'GET' || req.method === 'HEAD' ? undefined : JSON.stringify(req.body)
-    });
-    const contentType = proxyRes.headers.get('content-type') || '';
-    if (contentType.includes('application/json')) {
-      const json = await proxyRes.json();
-      res.status(proxyRes.status).json(json);
-    } else {
-      // Stream binary responses (audio/video) and forward range-related headers
-      res.status(proxyRes.status);
-      const forwardHeaders = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'etag', 'last-modified'];
-      for (const h of forwardHeaders) {
-        const v = proxyRes.headers.get(h);
-        if (v) res.setHeader(h, v);
-      }
-      if (proxyRes.body) {
-        Readable.fromWeb(proxyRes.body).pipe(res);
-      } else {
-        res.end();
-      }
-      return;
-    }
-  } catch (err) {
-    console.error('Proxy error', err);
-    res.status(502).json({ error: err.message });
-  }
-});
-
 // YouTube search proxy via Invidious (no API key required)
 app.get('/api/youtube/search', async (req, res) => {
   const q = req.query.q;
@@ -288,7 +175,6 @@ app.get('/api/youtube/search', async (req, res) => {
     });
     if (!ivRes.ok) throw new Error(`Invidious HTTP ${ivRes.status}`);
     const data = await ivRes.json();
-    // Normalize to the shape the frontend already expects
     const items = (Array.isArray(data) ? data : [])
       .filter(item => item.type === 'video')
       .map(item => ({
@@ -311,23 +197,6 @@ app.get('/api/youtube/search', async (req, res) => {
 
 function hasTimestamp(text) {
   return /\[\d{1,2}:\d{1,2}/.test(text);
-}
-
-async function lyricsNavidrome(artist, title) {
-  if (!ND_SERVER_URL || !ND_API_KEY) return null;
-  const target = new URL(`${ND_SERVER_URL}/rest/getLyrics`);
-  target.searchParams.set('apiKey', ND_API_KEY);
-  target.searchParams.set('v', '1.16.0');
-  target.searchParams.set('c', 'NavidromeKaraoke');
-  target.searchParams.set('f', 'json');
-  target.searchParams.set('artist', artist);
-  target.searchParams.set('title', title);
-  const ndRes = await fetch(target.toString());
-  const data = await ndRes.json();
-  const lyricsObj = data?.['subsonic-response']?.lyrics;
-  const lyricsText = lyricsObj?.value || lyricsObj;
-  if (!lyricsText) return null;
-  return { lyrics: lyricsText, source: 'navidrome' };
 }
 
 async function lyricsLrclib(artist, title) {
@@ -386,7 +255,6 @@ async function lyricsNetease(artist, title) {
 
 function providerLabel(name) {
   const labels = {
-    navidrome: 'Navidrome',
     lrclib: 'LRCLIB',
     lyricsovh: 'Lyrics.ovh',
     netease: '網易雲音樂'
@@ -401,7 +269,6 @@ app.get('/api/lyrics/search', async (req, res) => {
   if (!artist && !title) return res.status(400).json({ error: 'missing artist or title' });
 
   const providers = {
-    navidrome: lyricsNavidrome,
     lrclib: lyricsLrclib,
     lyricsovh: lyricsLyricsOvh,
     netease: lyricsNetease,
@@ -459,64 +326,9 @@ app.get('/api/qr', async (req, res) => {
   }
 });
 
-// MeTube download integration
-app.post('/api/metube/download', async (req, res) => {
-  if (!METUBE_URL) return res.status(503).json({ error: 'MeTube not configured' });
-  const { url, title, artist } = req.body || {};
-  if (!url) return res.status(400).json({ error: 'missing url' });
-
-  const payload = {
-    url,
-    download_type: 'audio',
-    format: 'mp3',
-    quality: 'best',
-    folder: METUBE_FOLDER || '',
-    auto_start: true
-  };
-
-  try {
-    const mtRes = await fetch(metubeUrl('add'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const data = await mtRes.json().catch(() => ({}));
-    if (!mtRes.ok) {
-      console.error('MeTube add error', data);
-      return res.status(mtRes.status || 502).json({ error: data?.msg || data?.error || 'MeTube add failed', details: data });
-    }
-    res.json({ status: 'ok', url, title, artist, metube: data });
-  } catch (err) {
-    console.error('MeTube add exception', err);
-    res.status(502).json({ error: err.message });
-  }
-});
-
-app.get('/api/metube/status', async (req, res) => {
-  if (!METUBE_URL) return res.status(503).json({ error: 'MeTube not configured' });
-  const url = req.query.url;
-  if (!url) return res.status(400).json({ error: 'missing url' });
-  try {
-    const mtRes = await fetch(metubeUrl('history'));
-    if (!mtRes.ok) throw new Error(`MeTube HTTP ${mtRes.status}`);
-    const data = await mtRes.json();
-    const all = [
-      ...(data.queue || []),
-      ...(data.pending || []),
-      ...(data.done || [])
-    ];
-    const item = all.find(i => i.url === url);
-    if (!item) return res.status(404).json({ error: 'download not found' });
-    res.json(item);
-  } catch (err) {
-    console.error('MeTube history error', err);
-    res.status(502).json({ error: err.message });
-  }
-});
-
 // Static files
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`卡拉ok歌詞播放器 server listening on port ${PORT}`);
+  console.log(`YouTube 卡拉ok server listening on port ${PORT}`);
 });

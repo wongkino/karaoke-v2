@@ -61,10 +61,6 @@
             <svg width="20" height="20"><use href="#icon-list-music"></use></svg>
             <span>列表</span>
           </button>
-          <button id="library-btn" class="btn-ghost" aria-label="瀏覽音樂庫">
-            <svg width="18" height="18"><use href="#icon-grid"></use></svg>
-            <span>瀏覽</span>
-          </button>
         </div>
         <div class="search-box">
           <input type="search" id="search-input" placeholder="搜尋歌曲、藝人…" autocomplete="off">
@@ -114,14 +110,11 @@
             </button>
           </div>
           <div class="tabs" id="browse-tabs">
-            <button class="tab active" data-mode="search">搜尋</button>
-            <button class="tab" data-mode="artists">藝人</button>
-            <button class="tab" data-mode="songs">隨機歌曲</button>
-            <button class="tab" data-mode="youtube">YouTube</button>
+            <button class="tab active" data-mode="youtube">YouTube</button>
           </div>
         </div>
         <ul id="search-results-list" class="search-results-list"></ul>
-        <p class="empty-state" id="search-empty">輸入關鍵字並按 Enter 或點選搜尋。</p>
+        <p class="empty-state" id="search-empty">輸入關鍵字並按 Enter 搜尋 YouTube。</p>
       </section>
 
       <div class="qr-corner" id="qr-corner">
