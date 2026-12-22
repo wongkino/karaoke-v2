@@ -14,7 +14,7 @@ const LYRICS_PROVIDERS = (process.env.LYRICS_PROVIDERS || 'netease,unison,lrclib
   .map(s => s.trim().toLowerCase())
   .filter(Boolean);
 
-const ROOM_TTL_MS = Number(process.env.ROOM_TTL_MS) || 24 * 60 * 60 * 1000;
+const ROOM_TTL_MS = Number(process.env.ROOM_TTL_MS) || 7 * 24 * 60 * 60 * 1000;
 
 // --- Database ---
 const db = new Database(path.join(__dirname, 'rooms.db'));
