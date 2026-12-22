@@ -1139,7 +1139,8 @@ button {
 }
 
 #mv-toggle,
-#lyrics-toggle {
+#lyrics-toggle,
+#vr-toggle {
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -1147,7 +1148,8 @@ button {
 }
 
 #mv-toggle[aria-pressed="true"],
-#lyrics-toggle[aria-pressed="true"] {
+#lyrics-toggle[aria-pressed="true"],
+#vr-toggle[aria-pressed="true"] {
   color: var(--accent);
 }
 

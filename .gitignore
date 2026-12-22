@@ -2,5 +2,6 @@ config.js
 .env
 .DS_Store
 /downloads
+/cache
 node_modules/
-
+rooms.db*

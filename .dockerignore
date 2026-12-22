@@ -7,3 +7,5 @@ config.js
 .gitignore
 node_modules
 npm-debug.log
+cache
+rooms.db*

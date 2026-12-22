@@ -21,6 +21,9 @@ const state = {
   lastVolume: 1,
   roomCode: null,
   eventSource: null,
+  vocalRemoval: false,     // user preference: vocal-less mode on/off
+  vocallessActive: false,  // currently playing the vocal-less audio track
+  vocallessStatus: 'none', // 'none' | 'processing' | 'ready' | 'error'
 };
 
 const el = {};
@@ -320,10 +323,11 @@ function applyServerState(s) {
 
   if (state.currentSong) {
     updateNowPlaying(state.currentSong);
+    updateVrToggleUI();
     updateMvToggleUI();
     updateLyricsToggleUI();
     updateLyricsVisibility();
-    setMvMode(!!state.currentSong && state.mvEnabled);
+    setMvMode(!!state.currentSong && state.mvEnabled && !state.vocalRemoval);
     if (!state.controller && state.currentSong.id !== prevSongId) {
       playSong(state.currentSong);
     }
@@ -541,6 +545,7 @@ function resetNowPlaying() {
   el.progressBar.value = 0;
   el.progressBar.max = 0;
   updateMvToggleUI();
+  updateVrToggleUI();
   if (el.lyricsBg) {
     el.lyricsBg.classList.add('no-cover');
     el.lyricsBg.style.backgroundImage = '';
@@ -557,12 +562,12 @@ function setMvMode(isMv) {
 
 function updateMvToggleUI() {
   if (!el.mvToggle) return;
-  el.mvToggle.classList.toggle('hidden', !state.currentSong);
+  el.mvToggle.classList.toggle('hidden', !state.currentSong || state.vocalRemoval);
   el.mvToggle.setAttribute('aria-pressed', String(state.mvEnabled));
 }
 
 function toggleMv() {
-  if (!state.currentSong) return;
+  if (!state.currentSong || state.vocalRemoval) return;
   state.mvEnabled = !state.mvEnabled;
   updateMvToggleUI();
   updateLyricsToggleUI();
@@ -623,13 +628,21 @@ function updateNowPlaying(song) {
 function playSong(song) {
   state.currentSong = song;
   updateNowPlaying(song);
+  updateVrToggleUI();
   updateMvToggleUI();
   updateLyricsToggleUI();
   updateLyricsVisibility();
-  setMvMode(state.mvEnabled);
   renderQueue();
-  loadLyrics(song);
   if (state.controller) return;
+
+  if (state.vocalRemoval) {
+    startVocallessMode(song);
+    return;
+  }
+
+  stopVocalAudio();
+  setMvMode(state.mvEnabled);
+  loadLyrics(song);
   showYoutubePlayer(state.mvEnabled);
   if (state.mvEnabled) {
     if (youtubeReady) {
@@ -640,16 +653,30 @@ function playSong(song) {
   }
 }
 
-function play() {
-  if (state.controller) return;
-  playYoutube();
+function playMedia() {
+  if (state.vocallessActive && vocalAudio) {
+    vocalAudio.play().catch(() => {});
+  } else {
+    playYoutube();
+  }
 }
-function pause() {
-  if (state.controller) return;
-  pauseYoutube();
+function pauseMedia() {
+  if (state.vocallessActive && vocalAudio) {
+    vocalAudio.pause();
+  } else {
+    pauseYoutube();
+  }
+}
+function seekMedia(seconds) {
+  if (state.vocallessActive && vocalAudio) {
+    vocalAudio.currentTime = seconds;
+  } else {
+    seekYoutube(seconds);
+  }
 }
 function stop() {
   if (state.controller) return;
+  stopVocalAudio();
   stopYoutube();
 }
 
@@ -661,13 +688,15 @@ async function togglePlay() {
   }
   if (state.controller) return;
   try {
-    const isPaused = !youtubePlayer || youtubePlayer.getPlayerState() !== YT.PlayerState.PLAYING;
+    const isPaused = state.vocallessActive
+      ? (vocalAudio ? vocalAudio.paused : true)
+      : (!youtubePlayer || youtubePlayer.getPlayerState() !== YT.PlayerState.PLAYING);
     if (isPaused) {
       await serverApi(`/api/rooms/${state.roomCode}/control/play`, { method: 'POST', body: JSON.stringify({ index: state.currentIndex }) });
-      playYoutube();
+      playMedia();
     } else {
       await serverApi(`/api/rooms/${state.roomCode}/control/pause`, { method: 'POST' });
-      pauseYoutube();
+      pauseMedia();
     }
   } catch (e) {}
   syncQueue();
@@ -699,10 +728,135 @@ function updateProgressUI(t, d) {
 async function onSeek() {
   if (!state.roomCode) return;
   const time = Number(el.progressBar.value);
-  seekYoutube(time);
+  seekMedia(time);
   try {
     await serverApi(`/api/rooms/${state.roomCode}/control/seek`, { method: 'POST', body: JSON.stringify({ time }) });
   } catch (e) {}
+}
+
+// --- Vocal removal (vocal-less audio track) ---
+let vocalAudio = null;
+let vocallessPollTimer = null;
+
+function updateVrToggleUI() {
+  if (!el.vrToggle) return;
+  el.vrToggle.classList.toggle('hidden', !state.currentSong);
+  el.vrToggle.setAttribute('aria-pressed', String(state.vocalRemoval));
+}
+
+function toggleVocalRemoval() {
+  if (!state.currentSong) return;
+  state.vocalRemoval = !state.vocalRemoval;
+  updateVrToggleUI();
+  playSong(state.currentSong);
+}
+
+function stopVocalAudio() {
+  if (vocallessPollTimer) {
+    clearInterval(vocallessPollTimer);
+    vocallessPollTimer = null;
+  }
+  if (vocalAudio) {
+    try { vocalAudio.pause(); } catch (e) {}
+    vocalAudio.src = '';
+  }
+  state.vocallessActive = false;
+}
+
+async function startVocallessMode(song) {
+  stopVocalAudio();
+  destroyYoutubePlayer();
+  showYoutubePlayer(false);
+  setMvMode(false);
+
+  try {
+    const resp = await serverApi(`/api/vocalless/${song.id}/status`);
+    state.vocallessStatus = resp.status;
+  } catch (e) {
+    state.vocallessStatus = 'none';
+  }
+
+  if (state.vocallessStatus === 'ready') {
+    playVocallessAudio(song);
+    return;
+  }
+
+  if (state.vocallessStatus === 'error') {
+    fallbackToYoutube(song, '去人聲處理失敗，改播原始音訊');
+    return;
+  }
+
+  // none → start prepare; processing → wait
+  if (state.vocallessStatus === 'none') {
+    try {
+      const resp = await serverApi(`/api/vocalless/${song.id}/prepare`, { method: 'POST' });
+      state.vocallessStatus = resp.status;
+      if (resp.status === 'ready') {
+        playVocallessAudio(song);
+        return;
+      }
+    } catch (e) {
+      fallbackToYoutube(song, '去人聲處理失敗，改播原始音訊');
+      return;
+    }
+  }
+
+  renderVocallessPreparing();
+  const songId = song.id;
+  vocallessPollTimer = setInterval(async () => {
+    if (!state.currentSong || state.currentSong.id !== songId || !state.vocalRemoval) {
+      stopVocalAudio();
+      return;
+    }
+    try {
+      const resp = await serverApi(`/api/vocalless/${songId}/status`);
+      state.vocallessStatus = resp.status;
+      if (resp.status === 'ready') {
+        clearInterval(vocallessPollTimer);
+        vocallessPollTimer = null;
+        playVocallessAudio(song);
+      } else if (resp.status === 'error') {
+        clearInterval(vocallessPollTimer);
+        vocallessPollTimer = null;
+        fallbackToYoutube(song, '去人聲處理失敗，改播原始音訊');
+      }
+    } catch (e) {}
+  }, 3000);
+}
+
+function renderVocallessPreparing() {
+  el.lyricsContent.innerHTML = '<p class="empty-lyrics">去人聲音軌準備中，首次處理需約 1–2 分鐘…</p>';
+}
+
+function fallbackToYoutube(song, notice) {
+  state.vocalRemoval = false;
+  updateVrToggleUI();
+  playSong(song);
+  if (notice && state.lyrics.length) {
+    renderLyrics(state.lyrics, state.lyricsSynced);
+  }
+}
+
+function playVocallessAudio(song) {
+  if (!vocalAudio) {
+    vocalAudio = new Audio();
+    vocalAudio.addEventListener('play', () => updatePlayIcons(false));
+    vocalAudio.addEventListener('pause', () => updatePlayIcons(true));
+    vocalAudio.addEventListener('ended', () => next());
+    vocalAudio.addEventListener('timeupdate', () => {
+      if (!state.vocallessActive) return;
+      updateProgressUI(vocalAudio.currentTime, vocalAudio.duration || 0);
+      updateLyrics(vocalAudio.currentTime * 1000);
+    });
+    vocalAudio.addEventListener('loadedmetadata', () => {
+      updateProgressUI(vocalAudio.currentTime, vocalAudio.duration || 0);
+    });
+  }
+  state.vocallessActive = true;
+  vocalAudio.src = `/api/vocalless/${song.id}/stream`;
+  vocalAudio.volume = state.lastVolume;
+  vocalAudio.play().catch(() => {});
+  loadLyrics(song);
 }
 
 // --- YouTube player ---
@@ -1055,7 +1209,7 @@ function renderLyrics(lines, synced, source = '', attempts = []) {
     if (synced && line.time !== null) {
       div.addEventListener('click', () => {
         const targetTime = (line.time + state.lyricsOffset) / 1000;
-        seekYoutube(targetTime);
+        seekMedia(targetTime);
       });
     }
     frag.appendChild(div);
@@ -1131,6 +1285,10 @@ function setVolume(v) {
   state.lastVolume = vol;
   el.volumeBar.value = vol;
   updateRangeFill(el.volumeBar);
+  if (vocalAudio) {
+    vocalAudio.volume = vol;
+    vocalAudio.muted = vol === 0;
+  }
   if (youtubePlayer && youtubePlayer.setVolume) {
     youtubePlayer.setVolume(Math.round(vol * 100));
     if (vol === 0) {
@@ -1143,6 +1301,19 @@ function setVolume(v) {
 }
 
 function toggleMute() {
+  if (state.vocallessActive && vocalAudio) {
+    vocalAudio.muted = !vocalAudio.muted;
+    if (vocalAudio.muted) {
+      state.lastVolume = Number(el.volumeBar.value) || 1;
+      el.volumeBar.value = 0;
+    } else {
+      el.volumeBar.value = state.lastVolume || 1;
+      vocalAudio.volume = state.lastVolume || 1;
+    }
+    updateRangeFill(el.volumeBar);
+    updateVolumeIcon();
+    return;
+  }
   if (!youtubePlayer) return;
   const isMuted = youtubePlayer.isMuted ? youtubePlayer.isMuted() : false;
   if (isMuted) {
@@ -1159,7 +1330,9 @@ function toggleMute() {
 }
 
 function updateVolumeIcon() {
-  const muted = !youtubePlayer || (youtubePlayer.isMuted ? youtubePlayer.isMuted() : false) || Number(el.volumeBar.value) === 0;
+  const muted = state.vocallessActive && vocalAudio
+    ? (vocalAudio.muted || Number(el.volumeBar.value) === 0)
+    : (!youtubePlayer || (youtubePlayer.isMuted ? youtubePlayer.isMuted() : false) || Number(el.volumeBar.value) === 0);
   el.volumeIcon.classList.toggle('hidden', muted);
   el.muteIcon.classList.toggle('hidden', !muted);
   el.muteBtn.setAttribute('aria-label', muted ? '取消靜音' : '靜音');
@@ -1239,6 +1412,7 @@ function cacheElements() {
   el.fullscreenExitIcon = $('#fullscreen-exit-icon');
   el.mvToggle = $('#mv-toggle');
   el.lyricsToggle = $('#lyrics-toggle');
+  el.vrToggle = $('#vr-toggle');
 
   el.trackTitle = $('#track-title');
   el.trackArtist = $('#track-artist');
@@ -1275,6 +1449,7 @@ function bindEvents() {
   document.addEventListener('fullscreenchange', updateFullscreenIcon);
   if (el.mvToggle) el.mvToggle.addEventListener('click', toggleMv);
   if (el.lyricsToggle) el.lyricsToggle.addEventListener('click', toggleLyrics);
+  if (el.vrToggle) el.vrToggle.addEventListener('click', toggleVocalRemoval);
 
   if (el.lyricsOffsetMinus && el.lyricsOffsetPlus) {
     el.lyricsOffsetMinus.addEventListener('click', () => adjustLyricsOffset(-0.5));
