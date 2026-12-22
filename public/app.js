@@ -163,13 +163,13 @@ function switchBrowseMode(mode) {
   updateTabsUI();
   el.searchResultsList.innerHTML = '';
   el.searchEmpty.classList.remove('hidden');
-  setPanelTitle('YouTube', false);
+  setPanelTitle('搜尋結果', false);
   el.searchEmpty.textContent = '輸入關鍵字並按 Enter 搜尋 YouTube。';
 }
 
 function onBrowseBack() {
   state.browseContext = null;
-  setPanelTitle('YouTube', false);
+  setPanelTitle('搜尋結果', false);
 }
 
 async function doSearch() {
