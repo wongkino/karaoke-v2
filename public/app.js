@@ -14,8 +14,7 @@ const state = {
   activeLine: -1,
   searchOpen: false,
   queueOpen: false,
-  browseMode: 'search',
-  browseContext: null,
+  browseMode: 'youtube',
   controller: false,
   mvEnabled: true,
   lyricsEnabled: true,
@@ -26,27 +25,17 @@ const el = {};
 
 // --- Chinese conversion (Simplified -> Traditional) ---
 let s2twConverter = null;
-let tw2sConverter = null;
 function ensureConverter() {
   if (!s2twConverter && typeof OpenCC !== 'undefined') {
     s2twConverter = OpenCC.Converter({ from: 'cn', to: 'tw' });
   }
-  if (!tw2sConverter && typeof OpenCC !== 'undefined') {
-    tw2sConverter = OpenCC.Converter({ from: 'tw', to: 'cn' });
-  }
-  return s2twConverter && tw2sConverter;
+  return !!s2twConverter;
 }
 function toTC(text) {
   if (!text) return text;
   ensureConverter();
   if (!s2twConverter) return text;
   try { return s2twConverter(text); } catch (e) { return text; }
-}
-function toSC(text) {
-  if (!text) return text;
-  ensureConverter();
-  if (!tw2sConverter) return text;
-  try { return tw2sConverter(text); } catch (e) { return text; }
 }
 
 // --- Helpers ---
@@ -149,17 +138,13 @@ function openBrowse(mode = 'artists') {
 function onBrowseTabClick(e) {
   const tab = e.target.closest('.tab');
   if (!tab) return;
-  const mode = tab.dataset.mode;
-  switchBrowseMode(mode);
+  switchBrowseMode(tab.dataset.mode);
   const query = el.searchInput.value.trim();
-  if (query && (mode === 'search' || mode === 'youtube')) {
-    doSearch();
-  }
+  if (query) doSearch();
 }
 
 function switchBrowseMode(mode) {
-  state.browseMode = 'youtube';
-  state.browseContext = null;
+  state.browseMode = mode;
   updateTabsUI();
   el.searchResultsList.innerHTML = '';
   el.searchEmpty.classList.remove('hidden');
@@ -168,7 +153,6 @@ function switchBrowseMode(mode) {
 }
 
 function onBrowseBack() {
-  state.browseContext = null;
   setPanelTitle('搜尋結果', false);
 }
 
@@ -195,6 +179,7 @@ async function doYoutubeSearch(query) {
     renderYoutubeResults(items);
   } catch (err) {
     el.searchEmpty.textContent = 'YouTube 搜尋失敗：' + err.message;
+    el.searchEmpty.classList.remove('hidden');
   }
 }
 
@@ -471,7 +456,7 @@ function resetNowPlaying() {
   }
 }
 
-function coverImageSrc(song) {
+function coverImageSrc(song, _size) {
   return song.coverArt || placeholderCover();
 }
 
@@ -555,10 +540,12 @@ function playSong(song) {
   loadLyrics(song);
   if (state.controller) return;
   showYoutubePlayer(state.mvEnabled);
-  if (state.mvEnabled && youtubeReady) {
-    createYoutubePlayer(song.id);
-  } else if (state.mvEnabled) {
-    loadYoutubeApi();
+  if (state.mvEnabled) {
+    if (youtubeReady) {
+      createYoutubePlayer(song.id);
+    } else {
+      loadYoutubeApi();
+    }
   }
 }
 
@@ -673,7 +660,7 @@ function createYoutubePlayer(videoId) {
       },
       onStateChange: (e) => {
         const paused = e.data !== YT.PlayerState.PLAYING;
-        updatePlayIcons( paused);
+        updatePlayIcons(paused);
         if (!paused) syncYoutubeProgress();
       }
     }
@@ -699,8 +686,7 @@ function destroyYoutubePlayer() {
 function showYoutubePlayer(show) {
   const container = el.youtubePlayer || document.getElementById('youtube-player');
   if (!container) return;
-  container.classList.remove('hidden');
-  if (!show) container.classList.add('hidden');
+  container.classList.toggle('hidden', !show);
   container.setAttribute('aria-hidden', String(!show));
 }
 
@@ -792,7 +778,10 @@ function providerLabel(name) {
   const labels = {
     lrclib: 'LRCLIB',
     lyricsovh: 'Lyrics.ovh',
-    netease: '網易雲音樂'
+    netease: '網易雲音樂',
+    textyl: 'Textyl.co',
+    lyrist: 'Lyrist',
+    unison: 'Unison'
   };
   return labels[name] || name;
 }
@@ -947,13 +936,13 @@ function renderLyrics(lines, synced, source = '', attempts = []) {
     const select = document.createElement('select');
     select.className = 'lyrics-source-select';
     select.setAttribute('aria-label', '切換歌詞來源');
-    LYRICS_PROVIDER_OPTIONS.forEach(name => {
+    for (const name of LYRICS_PROVIDER_OPTIONS) {
       const option = document.createElement('option');
       option.value = name;
       option.textContent = providerLabel(name);
       if (name === source) option.selected = true;
       select.appendChild(option);
-    });
+    }
     select.addEventListener('change', () => {
       const chosen = select.value;
       if (chosen !== source && state.currentSong) {
@@ -997,8 +986,9 @@ function updateLyrics(currentMs) {
     const adjusted = currentMs - state.lyricsOffset;
     for (let i = 0; i < state.lyrics.length; i++) {
       const t = state.lyrics[i].time;
-      if (t !== null && adjusted >= t) idx = i;
-      else if (t !== null) break;
+      if (t === null) continue;
+      if (adjusted >= t) idx = i;
+      else break;
     }
   } else if (isMv) {
     const adjustedSec = (currentMs - state.lyricsOffset) / 1000;
