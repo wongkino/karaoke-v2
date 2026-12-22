@@ -57,6 +57,7 @@ export function parseYoutubeTitle(rawTitle, channelTitle) {
   title = title
     .replace(/\s*[\(\[]\s*(official\s*(music\s*)?video|official\s*video|official\s*audio|audio|lyrics|lyric\s*video|mv|hd|4k|8k|live|studio|remastered|explicit|clean)\s*[\)\]]/gi, '')
     .replace(/\s*[\(\[]\s*(ft\.?|feat\.?|featuring)\s+[^\)\]]+[\)\]]/gi, '')
+    .replace(/\s*[-–—]\s*(official\s*(music\s*)?video|official\s*video|official\s*audio|official\s*mv|lyrics?|lyric\s*video|mv)\s*$/i, '')
     .replace(/\s*\|\s*.+$/i, '')
     .trim();
 
@@ -72,8 +73,13 @@ export function parseYoutubeTitle(rawTitle, channelTitle) {
   if (m) {
     const left = m[1].trim();
     const right = m[2].trim();
-    // Heuristic: if left looks like an artist (shorter, no common title words) use it
-    if (left.length < right.length || /^[A-Z][a-zA-Z0-9 .&]+$/.test(left)) {
+    const looksLikeVideoTag = /^(official\s*(music\s*)?video|official\s*video|official\s*audio|official\s*mv|lyrics?|lyric\s*video|mv)$/i;
+    if (looksLikeVideoTag.test(right)) {
+      title = left;
+    } else if (looksLikeVideoTag.test(left)) {
+      title = right;
+    } else if (left.length < right.length || /^[A-Z][a-zA-Z0-9 .&]+$/.test(left)) {
+      // Heuristic: if left looks like an artist (shorter, no common title words) use it
       artist = left;
       title = right;
     } else {

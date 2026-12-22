@@ -2,7 +2,7 @@
 Dockerfile
 docker-compose.yml
 README.md
-config.js
+public/config.js
 .env
 .gitignore
 node_modules

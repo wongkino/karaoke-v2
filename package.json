@@ -5,7 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node -r dotenv/config server.js",
-    "dev": "nodemon --legacy-watch --watch server.js -r dotenv/config server.js"
+    "dev": "nodemon --legacy-watch --watch server.js -r dotenv/config server.js",
+    "test": "node --test tests/*.test.js"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",

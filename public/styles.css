@@ -728,7 +728,21 @@ body.mv-mode .lyrics-content .line.active + .line {
 
 body.mv-mode .lyrics-content .empty-lyrics,
 body.mv-mode .no-lyrics-cover-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #fff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+}
+
+body.mv-mode .no-lyrics-cover {
   display: none;
+}
+
+body.mv-mode .lyrics-search-form {
+  display: flex;
 }
 
 /* Lyrics offset controls (visible in MV mode, above lyrics band) */
@@ -1335,13 +1349,12 @@ body.controller-mode #player-screen {
   display: flex;
 }
 
-body.controller-mode .player-bar,
 body.controller-mode .lyrics-stage {
   display: none !important;
 }
 
 body.controller-mode .main {
-  margin-bottom: 0;
+  margin-bottom: var(--player-h);
 }
 
 body.controller-mode .queue-panel {
@@ -1355,7 +1368,7 @@ body.controller-mode .queue-panel {
 }
 
 body.controller-mode .search-results {
-  bottom: 0;
+  bottom: var(--player-h);
 }
 
 body.controller-mode .search-results-list li {

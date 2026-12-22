@@ -6,6 +6,7 @@ import { updateLyrics } from './lyrics.js';
 export let youtubePlayer = null;
 export let youtubeReady = false;
 let youtubeProgressTimer = null;
+let consecutivePlayErrors = 0;
 
 export function loadYoutubeApi() {
   if (window.YT || document.getElementById('youtube-api-script')) return;
@@ -49,9 +50,27 @@ export function createYoutubePlayer(videoId) {
         syncYoutubeProgress();
       },
       onStateChange: (e) => {
+        if (e.data === YT.PlayerState.PLAYING) consecutivePlayErrors = 0;
+        if (e.data === YT.PlayerState.ENDED) {
+          updatePlayIcons(true);
+          import('./queue.js').then(({ next }) => next());
+          return;
+        }
         const paused = e.data !== YT.PlayerState.PLAYING;
         updatePlayIcons(paused);
         if (!paused) syncYoutubeProgress();
+      },
+      onError: () => {
+        consecutivePlayErrors += 1;
+        updatePlayIcons(true);
+        if (el.lyricsContent) {
+          el.lyricsContent.innerHTML = '<p class="empty-lyrics">此影片無法嵌入播放，正在跳到下一首…</p>';
+        }
+        if (state.queue.length > 1 && consecutivePlayErrors < state.queue.length) {
+          import('./queue.js').then(({ next }) => next());
+        } else if (el.lyricsContent) {
+          el.lyricsContent.innerHTML = '<p class="empty-lyrics">此影片無法嵌入播放，請改揀其他版本。</p>';
+        }
       }
     }
   });

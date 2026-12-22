@@ -3,8 +3,10 @@ import { state, el } from './state.js';
 import { serverApi, toTC } from './utils.js';
 import {
   playSong, updateNowPlaying, resetNowPlaying, setMvMode,
-  updateMvToggleUI, updateLyricsToggleUI, updateLyricsVisibility, stop
+  updateMvToggleUI, updateLyricsToggleUI, updateLyricsVisibility, stop,
+  playMedia, pauseMedia
 } from './player.js';
+import { updatePlayIcons } from './youtube.js';
 import { updateVrToggleUI, precacheVocallessQueue } from './vocalless.js';
 import { renderEmptyLyrics } from './lyrics.js';
 import { leaveRoom } from './room.js';
@@ -25,8 +27,14 @@ export function applyServerState(s) {
     updateLyricsToggleUI();
     updateLyricsVisibility();
     setMvMode(!!state.currentSong && state.mvEnabled && !state.vocalRemoval);
-    if (!state.controller && state.currentSong.id !== prevSongId) {
+    if (state.controller) {
+      updatePlayIcons(!state.isPlaying);
+    } else if (state.currentSong.id !== prevSongId) {
       playSong(state.currentSong);
+    } else if (state.isPlaying) {
+      playMedia();
+    } else {
+      pauseMedia();
     }
   } else {
     resetNowPlaying();
@@ -34,6 +42,7 @@ export function applyServerState(s) {
     updateLyricsToggleUI();
     updateLyricsVisibility();
     setMvMode(false);
+    if (state.controller) updatePlayIcons(true);
   }
 
   precacheVocallessQueue();
@@ -71,11 +80,10 @@ export async function addToQueue(song, playNow = false) {
   if (!state.roomCode) return;
   await serverApi(`/api/rooms/${state.roomCode}/queue/add`, { method: 'POST', body: JSON.stringify(song) });
   await syncQueue();
+  closeSearch();
   if (playNow) {
     const idx = state.queue.findIndex(s => s.id === song.id);
     if (idx >= 0) await playIndex(idx);
-  } else {
-    closeSearch();
   }
 }
 

@@ -122,12 +122,7 @@ function renderLoadingLyrics() {
 
 function renderNoLyrics(song, attempts = [], opts = {}) {
   state.activeLine = -1;
-  if (state.mvEnabled) {
-    el.lyricsContent.innerHTML = '';
-    showYoutubePlayer(true);
-    return;
-  }
-  showYoutubePlayer(false);
+  showYoutubePlayer(!!state.mvEnabled);
   const displaySong = { ...song, artist: opts.artist ?? song.artist, title: opts.title ?? song.title };
   const wrap = document.createElement('div');
   wrap.className = 'no-lyrics-cover-wrap';

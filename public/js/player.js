@@ -117,12 +117,10 @@ export function playSong(song) {
   setMvMode(state.mvEnabled);
   loadLyrics(song);
   showYoutubePlayer(state.mvEnabled);
-  if (state.mvEnabled) {
-    if (youtubeReady) {
-      createYoutubePlayer(song.id);
-    } else {
-      loadYoutubeApi();
-    }
+  if (youtubeReady) {
+    createYoutubePlayer(song.id);
+  } else {
+    loadYoutubeApi();
   }
 }
 
@@ -162,7 +160,17 @@ export async function togglePlay() {
     if (state.queue.length) await playIndex(0);
     return;
   }
-  if (state.controller) return;
+  if (state.controller) {
+    try {
+      if (state.isPlaying) {
+        await serverApi(`/api/rooms/${state.roomCode}/control/pause`, { method: 'POST' });
+      } else {
+        await serverApi(`/api/rooms/${state.roomCode}/control/play`, { method: 'POST', body: JSON.stringify({ index: state.currentIndex }) });
+      }
+    } catch (e) {}
+    syncQueue();
+    return;
+  }
   try {
     const isPaused = state.vocallessActive
       ? (vocalAudio ? vocalAudio.paused : true)
