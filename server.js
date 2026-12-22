@@ -2,6 +2,7 @@ const express = require('express');
 const qrcode = require('qrcode');
 const path = require('path');
 const https = require('https');
+const Database = require('better-sqlite3');
 
 const app = express();
 app.use(express.json({ limit: '10mb' }));
@@ -13,20 +14,98 @@ const LYRICS_PROVIDERS = (process.env.LYRICS_PROVIDERS || 'netease,unison,lrclib
   .map(s => s.trim().toLowerCase())
   .filter(Boolean);
 
-// Shared jukebox state
-const state = {
-  queue: [],
-  currentIndex: -1,
-  currentSong: null,
-  isPlaying: false,
-  currentTime: 0,
-  lastUpdate: Date.now()
-};
+const ROOM_TTL_MS = Number(process.env.ROOM_TTL_MS) || 24 * 60 * 60 * 1000;
 
-const clients = new Set();
+// --- Database ---
+const db = new Database(path.join(__dirname, 'rooms.db'));
+db.pragma('journal_mode = WAL');
 
-function broadcast() {
-  const payload = `data: ${JSON.stringify(state)}\n\n`;
+db.exec(`
+  CREATE TABLE IF NOT EXISTS rooms (
+    code TEXT PRIMARY KEY,
+    queue TEXT NOT NULL DEFAULT '[]',
+    current_index INTEGER NOT NULL DEFAULT -1,
+    current_song TEXT,
+    is_playing INTEGER NOT NULL DEFAULT 0,
+    current_time REAL NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+`);
+
+// --- Room helpers ---
+function generateRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code;
+  do {
+    code = '';
+    for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
+  } while (db.prepare('SELECT 1 FROM rooms WHERE code = ?').get(code));
+  return code;
+}
+
+function createRoom() {
+  const code = generateRoomCode();
+  const now = Date.now();
+  const expiresAt = now + ROOM_TTL_MS;
+  db.prepare(`
+    INSERT INTO rooms (code, queue, current_index, current_song, is_playing, current_time, created_at, expires_at)
+    VALUES (?, '[]', -1, NULL, 0, 0, ?, ?)
+  `).run(code, now, expiresAt);
+  return getRoom(code);
+}
+
+function getRoom(code) {
+  const row = db.prepare('SELECT * FROM rooms WHERE code = ?').get(code);
+  if (!row) return null;
+  if (Date.now() > row.expires_at) {
+    db.prepare('DELETE FROM rooms WHERE code = ?').run(code);
+    return null;
+  }
+  return {
+    code: row.code,
+    queue: JSON.parse(row.queue),
+    currentIndex: row.current_index,
+    currentSong: row.current_song ? JSON.parse(row.current_song) : null,
+    isPlaying: !!row.is_playing,
+    currentTime: row.current_time,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at
+  };
+}
+
+function saveRoom(room) {
+  db.prepare(`
+    UPDATE rooms
+    SET queue = ?, current_index = ?, current_song = ?, is_playing = ?, current_time = ?
+    WHERE code = ?
+  `).run(
+    JSON.stringify(room.queue),
+    room.currentIndex,
+    room.currentSong ? JSON.stringify(room.currentSong) : null,
+    room.isPlaying ? 1 : 0,
+    room.currentTime,
+    room.code
+  );
+}
+
+function deleteRoom(code) {
+  db.prepare('DELETE FROM rooms WHERE code = ?').run(code);
+}
+
+function touchRoom(room) {
+  room.lastUpdate = Date.now();
+  saveRoom(room);
+  broadcastRoom(room);
+}
+
+// --- SSE per room ---
+const roomClients = new Map(); // code -> Set<res>
+
+function broadcastRoom(room) {
+  const clients = roomClients.get(room.code);
+  if (!clients) return;
+  const payload = `data: ${JSON.stringify(room)}\n\n`;
   for (const client of clients) {
     try {
       client.write(payload);
@@ -36,129 +115,155 @@ function broadcast() {
   }
 }
 
-function touch() {
-  state.lastUpdate = Date.now();
-  broadcast();
-}
+// --- API ---
+app.post('/api/rooms', (req, res) => {
+  const room = createRoom();
+  res.json({ code: room.code, expiresAt: room.expiresAt });
+});
 
-// SSE endpoint for real-time queue updates
-app.get('/api/events', (req, res) => {
+app.get('/api/rooms/:code', (req, res) => {
+  const room = getRoom(req.params.code.toUpperCase());
+  if (!room) return res.status(404).json({ error: 'room not found or expired' });
+  res.json(room);
+});
+
+app.get('/api/rooms/:code/events', (req, res) => {
+  const code = req.params.code.toUpperCase();
+  const room = getRoom(code);
+  if (!room) return res.status(404).json({ error: 'room not found or expired' });
+
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-cache',
     'Connection': 'keep-alive'
   });
-  res.write(`data: ${JSON.stringify(state)}\n\n`);
+  res.write(`data: ${JSON.stringify(room)}\n\n`);
+
+  if (!roomClients.has(code)) roomClients.set(code, new Set());
+  const clients = roomClients.get(code);
   clients.add(res);
   req.on('close', () => clients.delete(res));
 });
 
-app.get('/api/state', (req, res) => res.json(state));
-
-// Queue management
-app.post('/api/queue/add', (req, res) => {
+app.post('/api/rooms/:code/queue/add', (req, res) => {
+  const room = getRoom(req.params.code.toUpperCase());
+  if (!room) return res.status(404).json({ error: 'room not found or expired' });
   const song = req.body;
   if (!song || !song.id) return res.status(400).json({ error: 'invalid song' });
-  state.queue.push(song);
-  touch();
-  res.json(state);
+  room.queue.push(song);
+  touchRoom(room);
+  res.json(room);
 });
 
-app.post('/api/queue/remove', (req, res) => {
+app.post('/api/rooms/:code/queue/remove', (req, res) => {
+  const room = getRoom(req.params.code.toUpperCase());
+  if (!room) return res.status(404).json({ error: 'room not found or expired' });
   const idx = Number(req.body.index);
-  if (!Number.isFinite(idx) || idx < 0 || idx >= state.queue.length) {
+  if (!Number.isFinite(idx) || idx < 0 || idx >= room.queue.length) {
     return res.status(400).json({ error: 'invalid index' });
   }
-  state.queue.splice(idx, 1);
-  if (state.currentIndex === idx) {
-    state.currentIndex = -1;
-    state.currentSong = null;
-    state.isPlaying = false;
-  } else if (state.currentIndex > idx) {
-    state.currentIndex--;
+  room.queue.splice(idx, 1);
+  if (room.currentIndex === idx) {
+    room.currentIndex = -1;
+    room.currentSong = null;
+    room.isPlaying = false;
+  } else if (room.currentIndex > idx) {
+    room.currentIndex--;
   }
-  touch();
-  res.json(state);
+  touchRoom(room);
+  res.json(room);
 });
 
-app.post('/api/queue/clear', (req, res) => {
-  state.queue = [];
-  state.currentIndex = -1;
-  state.currentSong = null;
-  state.isPlaying = false;
-  touch();
-  res.json(state);
+app.post('/api/rooms/:code/queue/clear', (req, res) => {
+  const room = getRoom(req.params.code.toUpperCase());
+  if (!room) return res.status(404).json({ error: 'room not found or expired' });
+  room.queue = [];
+  room.currentIndex = -1;
+  room.currentSong = null;
+  room.isPlaying = false;
+  touchRoom(room);
+  res.json(room);
 });
 
-// Reorder queue by dragging
-app.post('/api/queue/reorder', (req, res) => {
+app.post('/api/rooms/:code/queue/reorder', (req, res) => {
+  const room = getRoom(req.params.code.toUpperCase());
+  if (!room) return res.status(404).json({ error: 'room not found or expired' });
   const from = Number(req.body.from);
   const to = Number(req.body.to);
   if (!Number.isFinite(from) || !Number.isFinite(to)) {
     return res.status(400).json({ error: 'invalid indices' });
   }
-  if (from < 0 || from >= state.queue.length || to < 0 || to >= state.queue.length) {
+  if (from < 0 || from >= room.queue.length || to < 0 || to >= room.queue.length) {
     return res.status(400).json({ error: 'index out of range' });
   }
-  if (from === to) return res.json(state);
+  if (from === to) return res.json(room);
 
-  const [moved] = state.queue.splice(from, 1);
-  state.queue.splice(to, 0, moved);
+  const [moved] = room.queue.splice(from, 1);
+  room.queue.splice(to, 0, moved);
 
-  if (state.currentIndex === from) {
-    state.currentIndex = to;
-  } else if (from < state.currentIndex && to >= state.currentIndex) {
-    state.currentIndex--;
-  } else if (from > state.currentIndex && to <= state.currentIndex) {
-    state.currentIndex++;
+  if (room.currentIndex === from) {
+    room.currentIndex = to;
+  } else if (from < room.currentIndex && to >= room.currentIndex) {
+    room.currentIndex--;
+  } else if (from > room.currentIndex && to <= room.currentIndex) {
+    room.currentIndex++;
   }
 
-  touch();
-  res.json(state);
+  touchRoom(room);
+  res.json(room);
 });
 
-// Playback control
-app.post('/api/control/play', (req, res) => {
+app.post('/api/rooms/:code/control/play', (req, res) => {
+  const room = getRoom(req.params.code.toUpperCase());
+  if (!room) return res.status(404).json({ error: 'room not found or expired' });
   const idx = Number(req.body.index);
-  if (idx >= 0 && idx < state.queue.length) {
-    state.currentIndex = idx;
-    state.currentSong = state.queue[idx];
-    state.isPlaying = true;
-    touch();
+  if (idx >= 0 && idx < room.queue.length) {
+    room.currentIndex = idx;
+    room.currentSong = room.queue[idx];
+    room.isPlaying = true;
+    touchRoom(room);
   }
-  res.json(state);
+  res.json(room);
 });
 
-app.post('/api/control/pause', (req, res) => {
-  state.isPlaying = false;
-  touch();
-  res.json(state);
+app.post('/api/rooms/:code/control/pause', (req, res) => {
+  const room = getRoom(req.params.code.toUpperCase());
+  if (!room) return res.status(404).json({ error: 'room not found or expired' });
+  room.isPlaying = false;
+  touchRoom(room);
+  res.json(room);
 });
 
-app.post('/api/control/next', (req, res) => {
-  if (state.queue.length) {
-    state.currentIndex = state.currentIndex + 1 >= state.queue.length ? 0 : state.currentIndex + 1;
-    state.currentSong = state.queue[state.currentIndex];
-    state.isPlaying = true;
-    touch();
+app.post('/api/rooms/:code/control/next', (req, res) => {
+  const room = getRoom(req.params.code.toUpperCase());
+  if (!room) return res.status(404).json({ error: 'room not found or expired' });
+  if (room.queue.length) {
+    room.currentIndex = room.currentIndex + 1 >= room.queue.length ? 0 : room.currentIndex + 1;
+    room.currentSong = room.queue[room.currentIndex];
+    room.isPlaying = true;
+    touchRoom(room);
   }
-  res.json(state);
+  res.json(room);
 });
 
-app.post('/api/control/prev', (req, res) => {
-  if (state.queue.length) {
-    state.currentIndex = state.currentIndex <= 0 ? state.queue.length - 1 : state.currentIndex - 1;
-    state.currentSong = state.queue[state.currentIndex];
-    state.isPlaying = true;
-    touch();
+app.post('/api/rooms/:code/control/prev', (req, res) => {
+  const room = getRoom(req.params.code.toUpperCase());
+  if (!room) return res.status(404).json({ error: 'room not found or expired' });
+  if (room.queue.length) {
+    room.currentIndex = room.currentIndex <= 0 ? room.queue.length - 1 : room.currentIndex - 1;
+    room.currentSong = room.queue[room.currentIndex];
+    room.isPlaying = true;
+    touchRoom(room);
   }
-  res.json(state);
+  res.json(room);
 });
 
-app.post('/api/control/seek', (req, res) => {
-  state.currentTime = Number(req.body.time) || 0;
-  touch();
-  res.json(state);
+app.post('/api/rooms/:code/control/seek', (req, res) => {
+  const room = getRoom(req.params.code.toUpperCase());
+  if (!room) return res.status(404).json({ error: 'room not found or expired' });
+  room.currentTime = Number(req.body.time) || 0;
+  touchRoom(room);
+  res.json(room);
 });
 
 // YouTube search proxy via Invidious (no API key required)

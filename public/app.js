@@ -1,6 +1,6 @@
 /*
  * YouTube 卡拉ok v2
- * 純 YouTube 在線模式，無需 Navidrome。
+ * 純 YouTube 在線模式，多人房間版。
  */
 
 // --- State & refs ---
@@ -19,6 +19,8 @@ const state = {
   mvEnabled: true,
   lyricsEnabled: true,
   lastVolume: 1,
+  roomCode: null,
+  eventSource: null,
 };
 
 const el = {};
@@ -102,6 +104,81 @@ function parseYoutubeTitle(rawTitle, channelTitle) {
   }
 
   return { title: title.trim(), artist: artist.trim() || channelTitle || '未知藝人' };
+}
+
+// --- Room ---
+function getRoomFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  return params.get('room')?.toUpperCase() || null;
+}
+
+function setRoomInUrl(code) {
+  const url = new URL(window.location.href);
+  url.searchParams.set('room', code);
+  window.history.pushState({}, '', url);
+}
+
+function showRoomScreen() {
+  el.roomScreen.classList.add('active');
+  el.playerScreen.classList.remove('active');
+  document.body.classList.remove('in-room');
+}
+
+function showPlayerScreen() {
+  el.roomScreen.classList.remove('active');
+  el.playerScreen.classList.add('active');
+  document.body.classList.add('in-room');
+}
+
+function showRoomError(msg) {
+  el.roomError.textContent = msg;
+  el.roomError.classList.remove('hidden');
+}
+
+function clearRoomError() {
+  el.roomError.textContent = '';
+  el.roomError.classList.add('hidden');
+}
+
+async function createRoom() {
+  clearRoomError();
+  try {
+    const res = await serverApi('/api/rooms', { method: 'POST' });
+    await joinRoom(res.code);
+  } catch (err) {
+    showRoomError('建立房間失敗：' + err.message);
+  }
+}
+
+async function joinRoom(code) {
+  clearRoomError();
+  code = (code || '').trim().toUpperCase();
+  if (!code || code.length !== 4) {
+    showRoomError('請輸入 4 字房間代碼');
+    return;
+  }
+  try {
+    await serverApi(`/api/rooms/${code}`);
+    state.roomCode = code;
+    setRoomInUrl(code);
+    el.roomCodeDisplay.textContent = code;
+    showPlayerScreen();
+    startSync();
+  } catch (err) {
+    showRoomError('房間不存在或已過期');
+  }
+}
+
+function leaveRoom() {
+  if (state.eventSource) {
+    state.eventSource.close();
+    state.eventSource = null;
+  }
+  state.roomCode = null;
+  const url = new URL(window.location.href);
+  url.searchParams.delete('room');
+  window.history.pushState({}, '', url);
+  showRoomScreen();
 }
 
 // --- Search / Browse ---
@@ -260,17 +337,25 @@ function applyServerState(s) {
 }
 
 async function syncQueue() {
+  if (!state.roomCode) return;
   try {
-    const s = await serverApi('/api/state');
+    const s = await serverApi(`/api/rooms/${state.roomCode}`);
     applyServerState(s);
   } catch (e) {
     console.error('syncQueue error', e);
+    if (e.message.includes('404')) {
+      alert('房間已過期，請重新加入');
+      leaveRoom();
+    }
   }
 }
 
 function startSync() {
+  if (!state.roomCode) return;
+  if (state.eventSource) state.eventSource.close();
   syncQueue();
-  const es = new EventSource('/api/events');
+  const es = new EventSource(`/api/rooms/${state.roomCode}/events`);
+  state.eventSource = es;
   es.addEventListener('message', (e) => {
     try {
       applyServerState(JSON.parse(e.data));
@@ -280,7 +365,8 @@ function startSync() {
 }
 
 async function addToQueue(song, playNow = false) {
-  await serverApi('/api/queue/add', { method: 'POST', body: JSON.stringify(song) });
+  if (!state.roomCode) return;
+  await serverApi(`/api/rooms/${state.roomCode}/queue/add`, { method: 'POST', body: JSON.stringify(song) });
   await syncQueue();
   if (playNow) {
     const idx = state.queue.findIndex(s => s.id === song.id);
@@ -295,13 +381,14 @@ function youtubeUrl(id) {
 }
 
 async function removeFromQueue(idx) {
-  if (idx < 0 || idx >= state.queue.length) return;
-  await serverApi('/api/queue/remove', { method: 'POST', body: JSON.stringify({ index: idx }) });
+  if (!state.roomCode || idx < 0 || idx >= state.queue.length) return;
+  await serverApi(`/api/rooms/${state.roomCode}/queue/remove`, { method: 'POST', body: JSON.stringify({ index: idx }) });
   await syncQueue();
 }
 
 async function clearQueue() {
-  await serverApi('/api/queue/clear', { method: 'POST' });
+  if (!state.roomCode) return;
+  await serverApi(`/api/rooms/${state.roomCode}/queue/clear`, { method: 'POST' });
   await syncQueue();
   stop();
   renderEmptyLyrics();
@@ -309,20 +396,22 @@ async function clearQueue() {
 }
 
 async function playIndex(idx) {
-  if (idx < 0 || idx >= state.queue.length) return;
-  await serverApi('/api/control/play', { method: 'POST', body: JSON.stringify({ index: idx }) });
+  if (!state.roomCode || idx < 0 || idx >= state.queue.length) return;
+  await serverApi(`/api/rooms/${state.roomCode}/control/play`, { method: 'POST', body: JSON.stringify({ index: idx }) });
   await syncQueue();
   playSong(state.queue[idx]);
 }
 
 async function next() {
-  await serverApi('/api/control/next', { method: 'POST' });
+  if (!state.roomCode) return;
+  await serverApi(`/api/rooms/${state.roomCode}/control/next`, { method: 'POST' });
   await syncQueue();
   if (state.currentSong) playSong(state.currentSong);
 }
 
 async function prev() {
-  await serverApi('/api/control/prev', { method: 'POST' });
+  if (!state.roomCode) return;
+  await serverApi(`/api/rooms/${state.roomCode}/control/prev`, { method: 'POST' });
   await syncQueue();
   if (state.currentSong) playSong(state.currentSong);
 }
@@ -417,8 +506,9 @@ function renderQueue() {
 }
 
 async function reorderQueue(from, to) {
+  if (!state.roomCode) return;
   try {
-    await serverApi('/api/queue/reorder', {
+    await serverApi(`/api/rooms/${state.roomCode}/queue/reorder`, {
       method: 'POST',
       body: JSON.stringify({ from, to })
     });
@@ -563,6 +653,7 @@ function stop() {
 }
 
 async function togglePlay() {
+  if (!state.roomCode) return;
   if (!state.currentSong) {
     if (state.queue.length) await playIndex(0);
     return;
@@ -571,10 +662,10 @@ async function togglePlay() {
   try {
     const isPaused = !youtubePlayer || youtubePlayer.getPlayerState() !== YT.PlayerState.PLAYING;
     if (isPaused) {
-      await serverApi('/api/control/play', { method: 'POST', body: JSON.stringify({ index: state.currentIndex }) });
+      await serverApi(`/api/rooms/${state.roomCode}/control/play`, { method: 'POST', body: JSON.stringify({ index: state.currentIndex }) });
       playYoutube();
     } else {
-      await serverApi('/api/control/pause', { method: 'POST' });
+      await serverApi(`/api/rooms/${state.roomCode}/control/pause`, { method: 'POST' });
       pauseYoutube();
     }
   } catch (e) {}
@@ -605,10 +696,11 @@ function updateProgressUI(t, d) {
 }
 
 async function onSeek() {
+  if (!state.roomCode) return;
   const time = Number(el.progressBar.value);
   seekYoutube(time);
   try {
-    await serverApi('/api/control/seek', { method: 'POST', body: JSON.stringify({ time }) });
+    await serverApi(`/api/rooms/${state.roomCode}/control/seek`, { method: 'POST', body: JSON.stringify({ time }) });
   } catch (e) {}
 }
 
@@ -1102,6 +1194,14 @@ function updateFullscreenIcon() {
 
 // --- Init ---
 function cacheElements() {
+  el.roomScreen = $('#room-screen');
+  el.roomCodeInput = $('#room-code-input');
+  el.joinRoomBtn = $('#join-room-btn');
+  el.createRoomBtn = $('#create-room-btn');
+  el.roomError = $('#room-error');
+  el.playerScreen = $('#player-screen');
+  el.roomCodeDisplay = $('#room-code-display');
+
   el.qrCorner = $('#qr-corner');
   el.qrCornerImg = $('#qr-corner-img');
   el.youtubePlayer = $('#youtube-player');
@@ -1150,6 +1250,10 @@ function cacheElements() {
 }
 
 function bindEvents() {
+  el.joinRoomBtn.addEventListener('click', () => joinRoom(el.roomCodeInput.value));
+  el.roomCodeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') joinRoom(el.roomCodeInput.value); });
+  el.createRoomBtn.addEventListener('click', createRoom);
+
   el.searchBtn.addEventListener('click', doSearch);
   el.searchInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(); });
   el.closeSearchBtn.addEventListener('click', closeSearch);
@@ -1209,7 +1313,7 @@ function controllerUrl() {
 }
 
 function setQrCorner() {
-  if (!el.qrCornerImg || state.controller) return;
+  if (!el.qrCornerImg || state.controller || !state.roomCode) return;
   el.qrCornerImg.src = `/api/qr?url=${encodeURIComponent(controllerUrl())}`;
 }
 
@@ -1219,14 +1323,6 @@ async function checkController() {
   if (state.controller) {
     document.body.classList.add('controller-mode');
     if (el.qrCorner) el.qrCorner.classList.add('hidden');
-    try {
-      await serverApi('/api/state');
-      startSync();
-    } catch (err) {
-      console.error('無法連線共享播放列表：' + err.message);
-    }
-  } else {
-    setQrCorner();
   }
 }
 
@@ -1240,9 +1336,13 @@ async function init() {
   window.addEventListener('resize', debounce(initQueueState, 200));
 
   await checkController();
-  if (state.controller) return;
 
-  startSync();
+  const roomFromUrl = getRoomFromUrl();
+  if (roomFromUrl) {
+    await joinRoom(roomFromUrl);
+  } else {
+    showRoomScreen();
+  }
 }
 
 init();

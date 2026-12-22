@@ -35,14 +35,30 @@
   </svg>
 
   <div id="app">
+    <!-- Room landing -->
+    <section id="room-screen" class="screen active">
+      <div class="room-card">
+        <h1>卡拉ok派對</h1>
+        <p class="subtitle">輸入 4 字房間代碼加入，或建立新房間</p>
+        <div class="room-join">
+          <input type="text" id="room-code-input" maxlength="4" placeholder="ABCD" autocomplete="off" autocapitalize="characters">
+          <button id="join-room-btn" class="btn-primary">加入房間</button>
+        </div>
+        <div class="room-divider"><span>或</span></div>
+        <button id="create-room-btn" class="btn-secondary">建立新房間</button>
+        <p id="room-error" class="room-error hidden"></p>
+      </div>
+    </section>
+
     <!-- Player -->
-    <section id="player-screen" class="screen active">
+    <section id="player-screen" class="screen">
       <header class="top-bar">
         <div class="left">
           <button id="queue-toggle" class="btn-ghost" aria-label="開啟播放列表" aria-pressed="false">
             <svg width="20" height="20"><use href="#icon-list-music"></use></svg>
             <span>列表</span>
           </button>
+          <span id="room-code-display" class="room-code-display" title="房間代碼"></span>
         </div>
         <div class="search-box">
           <input type="search" id="search-input" placeholder="搜尋歌曲、藝人…" autocomplete="off">
