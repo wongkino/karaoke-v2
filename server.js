@@ -297,43 +297,60 @@ function providerLabel(name) {
   return labels[name] || name;
 }
 
+const lyricsProviders = {
+  lrclib: lyricsLrclib,
+  lyricsovh: lyricsLyricsOvh,
+  netease: lyricsNetease,
+  textyl: lyricsTextyl,
+  lyrist: lyricsLyrist,
+};
+
+async function runLyricsProvider(name, artist, title) {
+  const provider = lyricsProviders[name];
+  if (!provider) return { result: null, attempt: { provider: name, label: providerLabel(name), found: false, error: 'unknown provider' } };
+  try {
+    const result = await provider(artist, title);
+    if (result?.lyrics) {
+      return {
+        result,
+        attempt: { provider: name, label: providerLabel(name), found: true, source: result.source }
+      };
+    }
+    return { result: null, attempt: { provider: name, label: providerLabel(name), found: false } };
+  } catch (err) {
+    console.warn(`Lyrics provider ${name} failed`, err.message);
+    return { result: null, attempt: { provider: name, label: providerLabel(name), found: false, error: err.message } };
+  }
+}
+
 // Lyrics search: try configured providers (prefer synced lyrics)
+// Optional query param `source` forces a single provider.
 app.get('/api/lyrics/search', async (req, res) => {
   const artist = req.query.artist || '';
   const title = req.query.title || '';
   if (!artist && !title) return res.status(400).json({ error: 'missing artist or title' });
 
-  const providers = {
-    lrclib: lyricsLrclib,
-    lyricsovh: lyricsLyricsOvh,
-    netease: lyricsNetease,
-    textyl: lyricsTextyl,
-    lyrist: lyricsLyrist,
-  };
-
+  const source = (req.query.source || '').trim().toLowerCase();
   const attempts = [];
-  let plainResult = null;
 
-  for (const name of LYRICS_PROVIDERS) {
-    const provider = providers[name];
-    if (!provider) {
-      console.warn(`Unknown lyrics provider: ${name}`);
-      continue;
+  if (source) {
+    const { result, attempt } = await runLyricsProvider(source, artist, title);
+    attempts.push(attempt);
+    if (result?.lyrics) {
+      return res.json({ lyrics: result.lyrics, source: result.source, attempts });
     }
-    try {
-      const result = await provider(artist, title);
-      if (result?.lyrics) {
-        attempts.push({ provider: name, label: providerLabel(name), found: true, source: result.source });
-        if (hasTimestamp(result.lyrics)) {
-          return res.json({ lyrics: result.lyrics, source: result.source, attempts });
-        }
-        if (!plainResult) plainResult = result;
-      } else {
-        attempts.push({ provider: name, label: providerLabel(name), found: false });
+    return res.status(404).json({ error: 'lyrics not found', attempts });
+  }
+
+  let plainResult = null;
+  for (const name of LYRICS_PROVIDERS) {
+    const { result, attempt } = await runLyricsProvider(name, artist, title);
+    attempts.push(attempt);
+    if (result?.lyrics) {
+      if (hasTimestamp(result.lyrics)) {
+        return res.json({ lyrics: result.lyrics, source: result.source, attempts });
       }
-    } catch (err) {
-      attempts.push({ provider: name, label: providerLabel(name), found: false, error: err.message });
-      console.warn(`Lyrics provider ${name} failed`, err.message);
+      if (!plainResult) plainResult = result;
     }
   }
 

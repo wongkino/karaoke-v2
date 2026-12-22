@@ -797,12 +797,18 @@ function providerLabel(name) {
   return labels[name] || name;
 }
 
-async function loadLyrics(song) {
+const LYRICS_PROVIDER_OPTIONS = ['netease', 'textyl', 'lrclib', 'lyricsovh', 'lyrist'];
+
+async function loadLyrics(song, opts = {}) {
   state.lyrics = [];
   state.activeLine = -1;
   state.lyricsSynced = false;
   state.lyricsOffset = 0;
   renderLoadingLyrics();
+
+  const sourceFilter = opts.source || '';
+  const artist = opts.artist !== undefined ? opts.artist : (song.artist || '');
+  const title = opts.title !== undefined ? opts.title : (song.title || '');
 
   let lines = [];
   let synced = false;
@@ -810,26 +816,24 @@ async function loadLyrics(song) {
   let source = '';
   let attempts = [];
 
-  if (!lines.length) {
-    try {
-      const artist = encodeURIComponent(song.artist || '');
-      const title = encodeURIComponent(song.title || '');
-      const resp = await serverApi(`/api/lyrics/search?artist=${artist}&title=${title}`);
-      attempts = resp?.attempts || [];
-      if (resp?.lyrics) {
-        const parsed = parseLrc(resp.lyrics);
-        lines = parsed.lines;
-        synced = parsed.synced;
-        offset = parsed.offset;
-        source = resp.source || '';
-      }
-    } catch (e) {
-      console.warn('lyrics search failed', e);
+  try {
+    const encArtist = encodeURIComponent(artist);
+    const encTitle = encodeURIComponent(title);
+    const resp = await serverApi(`/api/lyrics/search?artist=${encArtist}&title=${encTitle}${sourceFilter ? `&source=${encodeURIComponent(sourceFilter)}` : ''}`);
+    attempts = resp?.attempts || [];
+    if (resp?.lyrics) {
+      const parsed = parseLrc(resp.lyrics);
+      lines = parsed.lines;
+      synced = parsed.synced;
+      offset = parsed.offset;
+      source = resp.source || '';
     }
+  } catch (e) {
+    console.warn('lyrics search failed', e);
   }
 
   if (!lines.length) {
-    renderNoLyrics(song, attempts);
+    renderNoLyrics(song, attempts, { artist, title });
     return;
   }
 
@@ -847,7 +851,7 @@ function renderLoadingLyrics() {
   el.lyricsContent.innerHTML = '<p class="empty-lyrics">載入歌詞中…</p>';
 }
 
-function renderNoLyrics(song, attempts = []) {
+function renderNoLyrics(song, attempts = [], opts = {}) {
   state.activeLine = -1;
   if (state.mvEnabled) {
     el.lyricsContent.innerHTML = '';
@@ -855,13 +859,14 @@ function renderNoLyrics(song, attempts = []) {
     return;
   }
   showYoutubePlayer(false);
+  const displaySong = { ...song, artist: opts.artist ?? song.artist, title: opts.title ?? song.title };
   const wrap = document.createElement('div');
   wrap.className = 'no-lyrics-cover-wrap';
 
   const img = document.createElement('img');
   img.className = 'no-lyrics-cover';
-  img.alt = song.title || '';
-  img.src = coverImageSrc(song, 600);
+  img.alt = displaySong.title || '';
+  img.src = coverImageSrc(displaySong, 600);
   wrap.appendChild(img);
 
   const status = document.createElement('p');
@@ -881,21 +886,21 @@ function renderNoLyrics(song, attempts = []) {
     const artist = form.querySelector('[name="artist"]').value.trim();
     const title = form.querySelector('[name="title"]').value.trim();
     if (!artist && !title) return;
-    manualLyricsSearch(song, artist, title);
+    manualLyricsSearch(displaySong, artist, title);
   });
 
   const artistInput = document.createElement('input');
   artistInput.type = 'text';
   artistInput.name = 'artist';
   artistInput.placeholder = '歌手';
-  artistInput.value = song.artist || '';
+  artistInput.value = displaySong.artist || '';
   artistInput.setAttribute('aria-label', '歌手');
 
   const titleInput = document.createElement('input');
   titleInput.type = 'text';
   titleInput.name = 'title';
   titleInput.placeholder = '歌名';
-  titleInput.value = song.title || '';
+  titleInput.value = displaySong.title || '';
   titleInput.setAttribute('aria-label', '歌名');
 
   const submit = document.createElement('button');
@@ -912,48 +917,8 @@ function renderNoLyrics(song, attempts = []) {
   el.lyricsContent.appendChild(wrap);
 }
 
-async function manualLyricsSearch(song, artist, title) {
-  state.lyrics = [];
-  state.activeLine = -1;
-  state.lyricsSynced = false;
-  state.lyricsOffset = 0;
-  renderLoadingLyrics();
-
-  let lines = [];
-  let synced = false;
-  let offset = 0;
-  let source = '';
-  let attempts = [];
-
-  try {
-    const encArtist = encodeURIComponent(artist || '');
-    const encTitle = encodeURIComponent(title || '');
-    const resp = await serverApi(`/api/lyrics/search?artist=${encArtist}&title=${encTitle}`);
-    attempts = resp?.attempts || [];
-    if (resp?.lyrics) {
-      const parsed = parseLrc(resp.lyrics);
-      lines = parsed.lines;
-      synced = parsed.synced;
-      offset = parsed.offset;
-      source = resp.source || '';
-    }
-  } catch (e) {
-    console.warn('manual lyrics search failed', e);
-  }
-
-  if (!lines.length) {
-    renderNoLyrics({ ...song, artist, title }, attempts);
-    return;
-  }
-
-  if (synced) {
-    lines.sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity));
-  }
-  state.lyrics = lines;
-  state.lyricsSynced = synced;
-  state.lyricsOffset = offset;
-  updateLyricsOffsetUI();
-  renderLyrics(lines, synced, source, attempts);
+async function manualLyricsSearch(song, artist, title, source = '') {
+  await loadLyrics({ ...song, artist, title }, { artist, title, source });
 }
 
 function renderEmptyLyrics() {
@@ -969,11 +934,32 @@ function renderLyrics(lines, synced, source = '', attempts = []) {
   const frag = document.createDocumentFragment();
 
   if (source) {
-    const meta = document.createElement('div');
-    meta.className = 'lyrics-source';
-    const foundFrom = attempts.find(a => a.found && a.source === source)?.label || providerLabel(source);
-    meta.textContent = `歌詞來源：${foundFrom}`;
-    frag.appendChild(meta);
+    const metaRow = document.createElement('div');
+    metaRow.className = 'lyrics-source-row';
+
+    const label = document.createElement('span');
+    label.className = 'lyrics-source-label';
+    label.textContent = '歌詞來源：';
+    metaRow.appendChild(label);
+
+    const select = document.createElement('select');
+    select.className = 'lyrics-source-select';
+    select.setAttribute('aria-label', '切換歌詞來源');
+    LYRICS_PROVIDER_OPTIONS.forEach(name => {
+      const option = document.createElement('option');
+      option.value = name;
+      option.textContent = providerLabel(name);
+      if (name === source) option.selected = true;
+      select.appendChild(option);
+    });
+    select.addEventListener('change', () => {
+      const chosen = select.value;
+      if (chosen !== source && state.currentSong) {
+        loadLyrics(state.currentSong, { source: chosen });
+      }
+    });
+    metaRow.appendChild(select);
+    frag.appendChild(metaRow);
   }
 
   lines.forEach((line, i) => {
