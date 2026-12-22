@@ -163,6 +163,7 @@ async function joinRoom(code) {
     setRoomInUrl(code);
     el.roomCodeDisplay.textContent = code;
     showPlayerScreen();
+    setQrCorner();
     startSync();
   } catch (err) {
     showRoomError('房間不存在或已過期');
@@ -1314,7 +1315,9 @@ function controllerUrl() {
 
 function setQrCorner() {
   if (!el.qrCornerImg || state.controller || !state.roomCode) return;
-  el.qrCornerImg.src = `/api/qr?url=${encodeURIComponent(controllerUrl())}`;
+  const url = controllerUrl();
+  console.log('QR URL:', url);
+  el.qrCornerImg.src = `/api/qr?url=${encodeURIComponent(url)}`;
 }
 
 async function checkController() {
