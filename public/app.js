@@ -339,6 +339,7 @@ function applyServerState(s) {
     setMvMode(false);
   }
 
+  precacheVocallessQueue();
 }
 
 async function syncQueue() {
@@ -737,6 +738,17 @@ async function onSeek() {
 // --- Vocal removal (vocal-less audio track) ---
 let vocalAudio = null;
 let vocallessPollTimer = null;
+const vocallessRequested = new Set();
+
+// Pre-cache vocal-less tracks for all songs in queue (server dedupes)
+function precacheVocallessQueue() {
+  if (!state.vocalRemoval || !state.roomCode) return;
+  for (const song of state.queue) {
+    if (!song?.id || vocallessRequested.has(song.id)) continue;
+    vocallessRequested.add(song.id);
+    serverApi(`/api/vocalless/${song.id}/prepare`, { method: 'POST' }).catch(() => {});
+  }
+}
 
 function updateVrToggleUI() {
   if (!el.vrToggle) return;
@@ -748,6 +760,7 @@ function toggleVocalRemoval() {
   if (!state.currentSong) return;
   state.vocalRemoval = !state.vocalRemoval;
   updateVrToggleUI();
+  if (state.vocalRemoval) precacheVocallessQueue();
   playSong(state.currentSong);
 }
 
