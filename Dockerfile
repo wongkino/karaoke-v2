@@ -1,4 +1,5 @@
 FROM node:20-alpine
+LABEL org.opencontainers.image.source="https://github.com/wongkino/karaoke-v2"
 WORKDIR /app
 RUN apk add --no-cache python3 make g++ ffmpeg yt-dlp
 COPY package*.json ./
