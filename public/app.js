@@ -19,6 +19,7 @@ const state = {
   controller: false,
   mvEnabled: true,
   lyricsEnabled: true,
+  lastVolume: 1,
 };
 
 const el = {};
@@ -112,22 +113,6 @@ function parseYoutubeTitle(rawTitle, channelTitle) {
   }
 
   return { title: title.trim(), artist: artist.trim() || channelTitle || '未知藝人' };
-}
-
-// --- UI helpers ---
-function setScreen(name) {
-  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-  $(`#${name}-screen`).classList.add('active');
-}
-
-function showError(msg) {
-  el.loginError.textContent = msg;
-}
-
-async function connectServer() {
-  setScreen('player');
-  startSync();
-  if (!state.controller) startIdleWatcher();
 }
 
 // --- Search / Browse ---
@@ -275,7 +260,7 @@ function applyServerState(s) {
     updateMvToggleUI();
     updateLyricsToggleUI();
     updateLyricsVisibility();
-    setMvMode(!!state.currentSong?.isYoutube && state.mvEnabled);
+    setMvMode(!!state.currentSong && state.mvEnabled);
     if (!state.controller && state.currentSong.id !== prevSongId) {
       playSong(state.currentSong);
     }
@@ -287,17 +272,6 @@ function applyServerState(s) {
     setMvMode(false);
   }
 
-  if (!state.controller && state.currentSong && !state.currentSong.isYoutube) {
-    if (state.isPlaying && el.audio.paused) {
-      if (!el.audio.src || !el.audio.src.includes(state.currentSong.id)) {
-        el.audio.src = streamUrl(state.currentSong.id);
-      }
-      el.audio.play().catch(err => console.error('Playback failed', err));
-    }
-    if (!state.isPlaying && !el.audio.paused) {
-      el.audio.pause();
-    }
-  }
 }
 
 async function syncQueue() {
@@ -507,13 +481,12 @@ function setMvMode(isMv) {
 
 function updateMvToggleUI() {
   if (!el.mvToggle) return;
-  const isYoutube = !!state.currentSong?.isYoutube;
-  el.mvToggle.classList.toggle('hidden', !isYoutube);
+  el.mvToggle.classList.toggle('hidden', !state.currentSong);
   el.mvToggle.setAttribute('aria-pressed', String(state.mvEnabled));
 }
 
 function toggleMv() {
-  if (!state.currentSong?.isYoutube) return;
+  if (!state.currentSong) return;
   state.mvEnabled = !state.mvEnabled;
   updateMvToggleUI();
   updateLyricsToggleUI();
@@ -529,26 +502,24 @@ function toggleMv() {
   // Re-render lyrics layout and force active line recalculation
   if (state.lyrics.length) {
     renderLyrics(state.lyrics, state.lyricsSynced);
-    const t = state.currentSong.isYoutube
-      ? (youtubePlayer?.getCurrentTime ? youtubePlayer.getCurrentTime() : 0)
-      : (el.audio.currentTime || 0);
+    const t = youtubePlayer?.getCurrentTime ? youtubePlayer.getCurrentTime() : 0;
     updateLyrics(t * 1000);
   }
 }
 
 function updateLyricsVisibility() {
-  document.body.classList.toggle('lyrics-hidden', !!(state.currentSong?.isYoutube && state.mvEnabled && !state.lyricsEnabled));
+  document.body.classList.toggle('lyrics-hidden', !!(state.currentSong && state.mvEnabled && !state.lyricsEnabled));
 }
 
 function updateLyricsToggleUI() {
   if (!el.lyricsToggle) return;
-  const show = !!state.currentSong?.isYoutube && state.mvEnabled;
+  const show = !!state.currentSong && state.mvEnabled;
   el.lyricsToggle.classList.toggle('hidden', !show);
   el.lyricsToggle.setAttribute('aria-pressed', String(state.lyricsEnabled));
 }
 
 function toggleLyrics() {
-  if (!state.currentSong?.isYoutube || !state.mvEnabled) return;
+  if (!state.currentSong || !state.mvEnabled) return;
   state.lyricsEnabled = !state.lyricsEnabled;
   updateLyricsToggleUI();
   updateLyricsVisibility();
@@ -579,50 +550,29 @@ function playSong(song) {
   updateMvToggleUI();
   updateLyricsToggleUI();
   updateLyricsVisibility();
-  setMvMode(!!song?.isYoutube && state.mvEnabled);
+  setMvMode(state.mvEnabled);
   renderQueue();
   loadLyrics(song);
   if (state.controller) return;
-  if (song.isYoutube) {
-    el.audio.pause();
-    el.audio.src = '';
-    showYoutubePlayer(state.mvEnabled);
-    if (state.mvEnabled && youtubeReady) {
-      createYoutubePlayer(song.id);
-    } else if (state.mvEnabled) {
-      loadYoutubeApi();
-    }
-  } else {
-    destroyYoutubePlayer();
-    el.audio.src = streamUrl(song.id);
-    el.audio.play().catch(err => console.error('Playback failed', err));
+  showYoutubePlayer(state.mvEnabled);
+  if (state.mvEnabled && youtubeReady) {
+    createYoutubePlayer(song.id);
+  } else if (state.mvEnabled) {
+    loadYoutubeApi();
   }
 }
 
 function play() {
   if (state.controller) return;
-  if (state.currentSong?.isYoutube) {
-    playYoutube();
-  } else {
-    el.audio.play().catch(() => {});
-  }
+  playYoutube();
 }
 function pause() {
   if (state.controller) return;
-  if (state.currentSong?.isYoutube) {
-    pauseYoutube();
-  } else {
-    el.audio.pause();
-  }
+  pauseYoutube();
 }
 function stop() {
   if (state.controller) return;
-  if (state.currentSong?.isYoutube) {
-    stopYoutube();
-  } else {
-    el.audio.pause();
-    el.audio.src = '';
-  }
+  stopYoutube();
 }
 
 async function togglePlay() {
@@ -631,33 +581,21 @@ async function togglePlay() {
     return;
   }
   if (state.controller) return;
-  if (state.currentSong.isYoutube) {
-    try {
-      const isPaused = !youtubePlayer || youtubePlayer.getPlayerState() !== YT.PlayerState.PLAYING;
-      if (isPaused) {
-        await serverApi('/api/control/play', { method: 'POST', body: JSON.stringify({ index: state.currentIndex }) });
-        playYoutube();
-      } else {
-        await serverApi('/api/control/pause', { method: 'POST' });
-        pauseYoutube();
-      }
-    } catch (e) {}
-  } else {
-    if (el.audio.paused) {
+  try {
+    const isPaused = !youtubePlayer || youtubePlayer.getPlayerState() !== YT.PlayerState.PLAYING;
+    if (isPaused) {
       await serverApi('/api/control/play', { method: 'POST', body: JSON.stringify({ index: state.currentIndex }) });
-      play();
+      playYoutube();
     } else {
       await serverApi('/api/control/pause', { method: 'POST' });
-      pause();
+      pauseYoutube();
     }
-  }
+  } catch (e) {}
   syncQueue();
 }
 
 function onPlayStateChange() {
-  const paused = state.currentSong?.isYoutube
-    ? (!youtubePlayer || youtubePlayer.getPlayerState() !== YT.PlayerState.PLAYING)
-    : el.audio.paused;
+  const paused = !youtubePlayer || youtubePlayer.getPlayerState() !== YT.PlayerState.PLAYING;
   el.playIcon.classList.toggle('hidden', !paused);
   el.pauseIcon.classList.toggle('hidden', paused);
   el.playBtn.setAttribute('aria-label', paused ? '播放' : '暫停');
@@ -679,25 +617,9 @@ function updateProgressUI(t, d) {
   }
 }
 
-function onTimeUpdate() {
-  const t = el.audio.currentTime;
-  const d = el.audio.duration || 0;
-  updateProgressUI(t, d);
-  updateLyrics(t * 1000);
-}
-
 async function onSeek() {
-  if (state.currentSong?.isYoutube) {
-    const time = Number(el.progressBar.value);
-    seekYoutube(time);
-    try {
-      await serverApi('/api/control/seek', { method: 'POST', body: JSON.stringify({ time }) });
-    } catch (e) {}
-    return;
-  }
-  if (!isFinite(el.audio.duration)) return;
   const time = Number(el.progressBar.value);
-  el.audio.currentTime = time;
+  seekYoutube(time);
   try {
     await serverApi('/api/control/seek', { method: 'POST', body: JSON.stringify({ time }) });
   } catch (e) {}
@@ -719,7 +641,7 @@ function loadYoutubeApi() {
 
 window.onYouTubeIframeAPIReady = () => {
   youtubeReady = true;
-  if (state.currentSong?.isYoutube) {
+  if (state.currentSong) {
     createYoutubePlayer(state.currentSong.id);
   }
 };
@@ -746,6 +668,7 @@ function createYoutubePlayer(videoId) {
     events: {
       onReady: () => {
         youtubePlayer.playVideo();
+        setVolume(state.lastVolume);
         syncYoutubeProgress();
       },
       onStateChange: (e) => {
@@ -867,7 +790,6 @@ function parseLrc(text) {
 
 function providerLabel(name) {
   const labels = {
-    navidrome: 'Navidrome',
     lrclib: 'LRCLIB',
     lyricsovh: 'Lyrics.ovh',
     netease: '網易雲音樂'
@@ -887,29 +809,6 @@ async function loadLyrics(song) {
   let offset = 0;
   let source = '';
   let attempts = [];
-
-  if (!song.isYoutube) {
-    try {
-      const resp = await api('getLyricsBySongId', { id: song.id });
-      const list = resp?.lyricsList?.structuredLyrics || [];
-      if (list.length) {
-        const chosen = list.find(l => l.synced) || list[0];
-        synced = !!chosen.synced;
-        offset = Number(chosen.offset) || 0;
-        lines = (chosen.line || [])
-          .filter(l => !isLyricsMetaLine(l.value || ''))
-          .map(l => ({
-            time: typeof l.start === 'number' ? l.start : null,
-            end: typeof l.end === 'number' ? l.end : null,
-            text: l.value || ''
-          }));
-        source = 'navidrome';
-        attempts.push({ provider: 'navidrome', label: 'Navidrome', found: true, source: 'navidrome' });
-      }
-    } catch (e) {
-      console.warn('getLyricsBySongId failed', e);
-    }
-  }
 
   if (!lines.length) {
     try {
@@ -950,7 +849,7 @@ function renderLoadingLyrics() {
 
 function renderNoLyrics(song, attempts = []) {
   state.activeLine = -1;
-  if (song.isYoutube && state.mvEnabled) {
+  if (state.mvEnabled) {
     el.lyricsContent.innerHTML = '';
     showYoutubePlayer(true);
     return;
@@ -1064,8 +963,7 @@ function renderEmptyLyrics() {
 }
 
 function renderLyrics(lines, synced, source = '', attempts = []) {
-  if (!state.currentSong?.isYoutube) showYoutubePlayer(false);
-  if (state.currentSong?.isYoutube) showYoutubePlayer(state.mvEnabled);
+  showYoutubePlayer(state.mvEnabled);
   state.activeLine = -1;
   el.lyricsContent.innerHTML = '';
   const frag = document.createDocumentFragment();
@@ -1087,11 +985,7 @@ function renderLyrics(lines, synced, source = '', attempts = []) {
     if (synced && line.time !== null) {
       div.addEventListener('click', () => {
         const targetTime = (line.time + state.lyricsOffset) / 1000;
-        if (state.currentSong?.isYoutube) {
-          seekYoutube(targetTime);
-        } else {
-          el.audio.currentTime = targetTime;
-        }
+        seekYoutube(targetTime);
       });
     }
     frag.appendChild(div);
@@ -1100,9 +994,7 @@ function renderLyrics(lines, synced, source = '', attempts = []) {
 }
 
 function estimateActiveLine(currentSec) {
-  const d = state.currentSong?.isYoutube
-    ? (youtubePlayer?.getDuration ? youtubePlayer.getDuration() : 0)
-    : (el.audio.duration || 0);
+  const d = youtubePlayer?.getDuration ? youtubePlayer.getDuration() : 0;
   if (!d || !state.lyrics.length) return -1;
   const perLine = d / state.lyrics.length;
   return Math.min(Math.floor(currentSec / perLine), state.lyrics.length - 1);
@@ -1150,9 +1042,7 @@ function updateLyricsOffsetUI() {
 function adjustLyricsOffset(deltaSec) {
   state.lyricsOffset += deltaSec * 1000;
   updateLyricsOffsetUI();
-  const t = state.currentSong?.isYoutube
-    ? (youtubePlayer?.getCurrentTime ? youtubePlayer.getCurrentTime() : 0)
-    : (el.audio.currentTime || 0);
+  const t = youtubePlayer?.getCurrentTime ? youtubePlayer.getCurrentTime() : 0;
   updateLyrics(t * 1000);
 }
 
@@ -1167,20 +1057,30 @@ function updateRangeFill(range) {
 
 function setVolume(v) {
   const vol = Math.max(0, Math.min(1, v));
-  el.audio.volume = vol;
+  state.lastVolume = vol;
   el.volumeBar.value = vol;
   updateRangeFill(el.volumeBar);
-  if (vol > 0 && el.audio.muted) el.audio.muted = false;
+  if (youtubePlayer && youtubePlayer.setVolume) {
+    youtubePlayer.setVolume(Math.round(vol * 100));
+    if (vol === 0) {
+      if (youtubePlayer.mute) youtubePlayer.mute();
+    } else if (youtubePlayer.unMute) {
+      youtubePlayer.unMute();
+    }
+  }
+  updateVolumeIcon();
 }
 
 function toggleMute() {
-  if (el.audio.muted) {
-    el.audio.muted = false;
+  if (!youtubePlayer) return;
+  const isMuted = youtubePlayer.isMuted ? youtubePlayer.isMuted() : false;
+  if (isMuted) {
+    if (youtubePlayer.unMute) youtubePlayer.unMute();
     el.volumeBar.value = state.lastVolume || 1;
-    el.audio.volume = state.lastVolume || 1;
+    if (youtubePlayer.setVolume) youtubePlayer.setVolume(Math.round((state.lastVolume || 1) * 100));
   } else {
-    state.lastVolume = el.audio.volume || 1;
-    el.audio.muted = true;
+    state.lastVolume = Number(el.volumeBar.value) || 1;
+    if (youtubePlayer.mute) youtubePlayer.mute();
     el.volumeBar.value = 0;
   }
   updateRangeFill(el.volumeBar);
@@ -1188,7 +1088,7 @@ function toggleMute() {
 }
 
 function updateVolumeIcon() {
-  const muted = el.audio.muted || el.audio.volume === 0;
+  const muted = !youtubePlayer || (youtubePlayer.isMuted ? youtubePlayer.isMuted() : false) || Number(el.volumeBar.value) === 0;
   el.volumeIcon.classList.toggle('hidden', muted);
   el.muteIcon.classList.toggle('hidden', !muted);
   el.muteBtn.setAttribute('aria-label', muted ? '取消靜音' : '靜音');
@@ -1224,11 +1124,6 @@ function updateFullscreenIcon() {
 
 // --- Init ---
 function cacheElements() {
-  el.loginScreen = $('#login-screen');
-  el.playerScreen = $('#player-screen');
-  el.loginError = $('#login-error');
-  el.envLoginMessage = $('#env-login-message');
-
   el.qrCorner = $('#qr-corner');
   el.qrCornerImg = $('#qr-corner-img');
   el.youtubePlayer = $('#youtube-player');
@@ -1248,7 +1143,6 @@ function cacheElements() {
   el.queueEmpty = $('#queue-empty');
   el.clearQueueBtn = $('#clear-queue');
 
-  el.audio = $('#audio');
   el.playBtn = $('#play-btn');
   el.playIcon = $('#play-icon');
   el.pauseIcon = $('#pause-icon');
@@ -1290,16 +1184,10 @@ function bindEvents() {
   el.playBtn.addEventListener('click', togglePlay);
   el.prevBtn.addEventListener('click', prev);
   el.nextBtn.addEventListener('click', next);
-  el.audio.addEventListener('play', onPlayStateChange);
-  el.audio.addEventListener('pause', onPlayStateChange);
-  el.audio.addEventListener('ended', next);
-  el.audio.addEventListener('timeupdate', onTimeUpdate);
-  el.audio.addEventListener('loadedmetadata', onTimeUpdate);
   el.progressBar.addEventListener('input', onSeek);
 
   el.volumeBar.addEventListener('input', (e) => setVolume(parseFloat(e.target.value)));
   el.muteBtn.addEventListener('click', toggleMute);
-  el.audio.addEventListener('volumechange', updateVolumeIcon);
   el.fullscreenBtn.addEventListener('click', toggleFullscreen);
   document.addEventListener('fullscreenchange', updateFullscreenIcon);
   if (el.mvToggle) el.mvToggle.addEventListener('click', toggleMv);
@@ -1352,14 +1240,12 @@ async function checkController() {
   state.controller = params.get('controller') === '1';
   if (state.controller) {
     document.body.classList.add('controller-mode');
-    el.playerScreen.classList.add('active');
-    el.loginScreen.classList.add('hidden');
     if (el.qrCorner) el.qrCorner.classList.add('hidden');
     try {
       await serverApi('/api/state');
       startSync();
     } catch (err) {
-      showError('無法連線共享播放列表：' + err.message);
+      console.error('無法連線共享播放列表：' + err.message);
     }
   } else {
     setQrCorner();
@@ -1378,7 +1264,6 @@ async function init() {
   await checkController();
   if (state.controller) return;
 
-  setScreen('player');
   startSync();
 }
 

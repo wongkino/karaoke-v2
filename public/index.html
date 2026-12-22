@@ -35,26 +35,8 @@
   </svg>
 
   <div id="app">
-    <!-- Splash / connection screen -->
-    <section id="login-screen" class="screen active">
-      <div class="login-card">
-        <div class="brand">
-          <div class="logo" aria-hidden="true">
-            <svg width="28" height="28"><use href="#icon-list-music"></use></svg>
-          </div>
-          <h1>卡拉ok歌詞播放器</h1>
-          <p class="subtitle">共享點歌系統</p>
-        </div>
-        <div id="env-login-message" class="env-login-message" aria-live="polite">
-          <div class="spinner" aria-hidden="true"></div>
-          <p>正在連接音樂伺服器…</p>
-        </div>
-        <p class="form-error" id="login-error" role="alert" aria-live="polite"></p>
-      </div>
-    </section>
-
     <!-- Player -->
-    <section id="player-screen" class="screen">
+    <section id="player-screen" class="screen active">
       <header class="top-bar">
         <div class="left">
           <button id="queue-toggle" class="btn-ghost" aria-label="開啟播放列表" aria-pressed="false">
@@ -172,7 +154,6 @@
         </div>
       </footer>
 
-      <audio id="audio" crossorigin="anonymous"></audio>
     </section>
   </div>
 
