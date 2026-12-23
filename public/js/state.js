@@ -19,7 +19,8 @@ export const state = {
   eventSource: null,
   vocalRemoval: false,     // user preference: vocal-less mode on/off
   vocallessActive: false,  // currently playing the vocal-less audio track
-  vocallessStatus: 'none', // 'none' | 'processing' | 'ready' | 'error'
+  vocallessStatus: 'none', // 'none' | 'queued' | 'processing' | 'ready' | 'error'
+  vocallessError: '',
 };
 
 export const el = {};

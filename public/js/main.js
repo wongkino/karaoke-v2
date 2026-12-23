@@ -64,6 +64,7 @@ function cacheElements() {
   el.trackArtist = $('#track-artist');
   el.coverArt = $('#cover-art');
   el.lyricsContent = $('#lyrics-content');
+  el.vocallessStatus = $('#vocalless-status');
   el.lyricsBg = $('#lyrics-bg');
   el.lyricsOffsetMinus = $('#lyrics-offset-minus');
   el.lyricsOffsetPlus = $('#lyrics-offset-plus');

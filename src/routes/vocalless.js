@@ -1,16 +1,18 @@
-// Vocal removal: download YouTube audio (yt-dlp) and apply ffmpeg
+// Vocal removal: download YouTube audio and apply ffmpeg
 // OOPS (out-of-phase stereo) center-channel extraction to suppress vocals.
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
-const { spawn } = require('child_process');
+const os = require('os');
+const { createVocallessQueue } = require('../vocalless-queue');
+const { downloadSourceAudio, renderVocallessMp3 } = require('../vocalless-download');
 
 const router = express.Router();
 
 const VOCALLESS_DIR = path.join(__dirname, '..', '..', 'cache', 'vocalless');
 fs.mkdirSync(VOCALLESS_DIR, { recursive: true });
 
-const vocallessJobs = new Map(); // videoId -> 'processing' | 'ready' | 'error'
+const concurrency = Number(process.env.VOCALLESS_CONCURRENCY) || 2;
 
 function vocallessPath(id) {
   return path.join(VOCALLESS_DIR, `${id}.mp3`);
@@ -20,41 +22,48 @@ function isValidVideoId(id) {
   return /^[\w-]{6,20}$/.test(id);
 }
 
+async function runVocallessJob(id) {
+  const out = vocallessPath(id);
+  if (fs.existsSync(out)) return { ok: true };
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-vocalless-'));
+  const src = path.join(tmpDir, `${id}.audio`);
+  try {
+    const downloaded = await downloadSourceAudio(id, src);
+    await renderVocallessMp3(src, out);
+    if (!fs.existsSync(out)) return { ok: false, error: 'ffmpeg produced no output' };
+    console.log(`vocalless ready: ${id} (${downloaded.source})`);
+    return { ok: true };
+  } catch (err) {
+    const message = err && err.message ? err.message : String(err);
+    console.warn(`vocalless failed: ${id}`, message.slice(-500));
+    return { ok: false, error: message };
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+const queue = createVocallessQueue({ concurrency, runJob: runVocallessJob });
+
 router.post('/:videoId/prepare', (req, res) => {
   const id = req.params.videoId;
   if (!isValidVideoId(id)) return res.status(400).json({ error: 'invalid video id' });
   if (fs.existsSync(vocallessPath(id))) {
-    vocallessJobs.set(id, 'ready');
+    queue.markReady(id);
     return res.json({ status: 'ready' });
   }
-  if (vocallessJobs.get(id) === 'processing') {
-    return res.json({ status: 'processing' });
+  const current = queue.getStatus(id);
+  if (current.status === 'processing' || current.status === 'queued') {
+    return res.json(current);
   }
-  vocallessJobs.set(id, 'processing');
-  const url = `https://www.youtube.com/watch?v=${id}`;
-  const out = vocallessPath(id);
-  const cmd = `yt-dlp -f bestaudio --no-playlist --no-warnings -o - "${url}" | ffmpeg -y -loglevel error -i pipe:0 -af "pan=stereo|c0=c0-c1|c1=c1-c0" -b:a 128k -f mp3 "${out}.tmp" && mv "${out}.tmp" "${out}"`;
-  const job = spawn('sh', ['-c', cmd]);
-  let errLog = '';
-  job.stderr.on('data', (d) => { errLog += d.toString(); });
-  job.on('close', (code) => {
-    fs.unlink(`${out}.tmp`, () => {});
-    if (code === 0 && fs.existsSync(out)) {
-      vocallessJobs.set(id, 'ready');
-      console.log(`vocalless ready: ${id}`);
-    } else {
-      vocallessJobs.set(id, 'error');
-      console.warn(`vocalless failed: ${id} (exit ${code})`, errLog.slice(-500));
-    }
-  });
-  res.json({ status: 'processing' });
+  queue.enqueue(id);
+  res.json(queue.getStatus(id).status === 'none' ? { status: 'processing' } : queue.getStatus(id));
 });
 
 router.get('/:videoId/status', (req, res) => {
   const id = req.params.videoId;
   if (!isValidVideoId(id)) return res.status(400).json({ error: 'invalid video id' });
   if (fs.existsSync(vocallessPath(id))) return res.json({ status: 'ready' });
-  res.json({ status: vocallessJobs.get(id) || 'none' });
+  res.json(queue.getStatus(id));
 });
 
 router.get('/:videoId/stream', (req, res) => {

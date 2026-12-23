@@ -122,7 +122,7 @@ function renderLoadingLyrics() {
 
 function renderNoLyrics(song, attempts = [], opts = {}) {
   state.activeLine = -1;
-  showYoutubePlayer(!!state.mvEnabled);
+  showYoutubePlayer(!!state.mvEnabled && !state.vocallessActive);
   const displaySong = { ...song, artist: opts.artist ?? song.artist, title: opts.title ?? song.title };
   const wrap = document.createElement('div');
   wrap.className = 'no-lyrics-cover-wrap';
@@ -192,7 +192,7 @@ export function renderEmptyLyrics() {
 }
 
 export function renderLyrics(lines, synced, source = '', attempts = []) {
-  showYoutubePlayer(state.mvEnabled);
+  showYoutubePlayer(state.mvEnabled && !state.vocallessActive);
   state.activeLine = -1;
   el.lyricsContent.innerHTML = '';
   const frag = document.createDocumentFragment();

@@ -463,6 +463,19 @@ body.idle .queue-panel.open {
   opacity: 0;
 }
 
+.vocalless-status {
+  position: relative;
+  z-index: 4;
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: center;
+}
+
 .lyrics-stage::before {
   content: '';
   position: absolute;

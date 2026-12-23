@@ -2,6 +2,7 @@
 import { state, el } from './state.js';
 import { updateProgressUI, setVolume, applyPendingSeek } from './player.js';
 import { updateLyrics } from './lyrics.js';
+import { ensureYoutubePlayerMount } from './youtube-mount.js';
 
 export let youtubePlayer = null;
 export let youtubeReady = false;
@@ -19,13 +20,14 @@ export function loadYoutubeApi() {
 
 window.onYouTubeIframeAPIReady = () => {
   youtubeReady = true;
-  if (state.currentSong) {
+  if (state.currentSong && !state.vocallessActive) {
     createYoutubePlayer(state.currentSong.id);
   }
 };
 
 export function createYoutubePlayer(videoId) {
   if (!youtubeReady || !el.youtubePlayer) return;
+  ensureYoutubePlayerMount(el.youtubePlayer);
   if (youtubePlayer) {
     youtubePlayer.loadVideoById(videoId);
     applyPendingSeek();
@@ -92,6 +94,7 @@ export function destroyYoutubePlayer() {
   }
   if (el.youtubePlayer) {
     el.youtubePlayer.innerHTML = '';
+    ensureYoutubePlayerMount(el.youtubePlayer);
     el.youtubePlayer.classList.add('hidden');
     el.youtubePlayer.setAttribute('aria-hidden', 'true');
   }

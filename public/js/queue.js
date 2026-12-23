@@ -30,7 +30,7 @@ export function applyServerState(s) {
     updateMvToggleUI();
     updateLyricsToggleUI();
     updateLyricsVisibility();
-    setMvMode(!!state.currentSong && state.mvEnabled && !state.vocalRemoval);
+    setMvMode(!!state.currentSong && state.mvEnabled && !state.vocallessActive);
     if (state.controller) {
       updatePlayIcons(!state.isPlaying);
     } else if (state.currentSong.id !== prevSongId) {

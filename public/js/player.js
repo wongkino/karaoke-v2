@@ -109,6 +109,14 @@ export function playSong(song) {
   if (state.controller) return;
 
   if (state.vocalRemoval) {
+    setMvMode(state.mvEnabled);
+    loadLyrics(song);
+    showYoutubePlayer(state.mvEnabled);
+    if (youtubeReady) {
+      createYoutubePlayer(song.id);
+    } else {
+      loadYoutubeApi();
+    }
     startVocallessMode(song);
     return;
   }
