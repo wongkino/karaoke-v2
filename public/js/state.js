@@ -4,6 +4,9 @@ export const state = {
   currentIndex: -1,
   currentSong: null,
   currentTime: 0,
+  duration: 0,
+  seekSeq: 0,
+  timeReportedAt: 0,
   lyrics: [],        // {time: ms|null, text: string, end?: ms, el?: Element}
   lyricsOffset: 0,
   lyricsSynced: false,

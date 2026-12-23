@@ -4,9 +4,9 @@ import { serverApi, toTC } from './utils.js';
 import {
   playSong, updateNowPlaying, resetNowPlaying, setMvMode,
   updateMvToggleUI, updateLyricsToggleUI, updateLyricsVisibility, stop,
-  playMedia, pauseMedia, seekMedia
+  playMedia, pauseMedia, seekMedia, updateProgressUI
 } from './player.js';
-import { shouldSeekToRoomTime, shouldStopHostPlayback } from './sync.js';
+import { shouldHostSeek, shouldStopHostPlayback, controllerDisplayTime } from './sync.js';
 import { updatePlayIcons } from './youtube.js';
 import { updateVrToggleUI, precacheVocallessQueue } from './vocalless.js';
 import { renderEmptyLyrics } from './lyrics.js';
@@ -16,12 +16,15 @@ import { closeSearch } from './search.js';
 export function applyServerState(s) {
   const prevSong = state.currentSong;
   const prevSongId = prevSong?.id || null;
-  const prevTime = state.currentTime;
+  const prevSeekSeq = state.seekSeq;
   state.queue = s.queue || [];
   state.currentIndex = s.currentIndex ?? -1;
   state.currentSong = s.currentSong || null;
   state.isPlaying = s.isPlaying || false;
   state.currentTime = Number(s.currentTime) || 0;
+  state.duration = Number(s.duration) || Number(s.currentSong?.duration) || 0;
+  state.seekSeq = Number(s.seekSeq) || 0;
+  state.timeReportedAt = Date.now();
   renderQueue();
 
   if (state.currentSong) {
@@ -33,6 +36,7 @@ export function applyServerState(s) {
     setMvMode(!!state.currentSong && state.mvEnabled && !state.vocallessActive);
     if (state.controller) {
       updatePlayIcons(!state.isPlaying);
+      updateControllerProgress();
     } else if (state.currentSong.id !== prevSongId) {
       playSong(state.currentSong);
       // Late join: this page had no song yet, but the room already has a position.
@@ -40,7 +44,13 @@ export function applyServerState(s) {
     } else {
       if (state.isPlaying) playMedia();
       else pauseMedia();
-      if (shouldSeekToRoomTime(prevTime, state.currentTime)) seekMedia(state.currentTime);
+      if (shouldHostSeek({
+        prevSongId,
+        nextSongId: state.currentSong.id,
+        prevSeekSeq,
+        nextSeekSeq: state.seekSeq,
+        currentTime: state.currentTime,
+      })) seekMedia(state.currentTime);
     }
   } else {
     if (shouldStopHostPlayback(prevSong, state.currentSong, state.controller)) stop();
@@ -54,6 +64,24 @@ export function applyServerState(s) {
   }
 
   precacheVocallessQueue();
+}
+
+export function updateControllerProgress() {
+  if (!state.controller || !state.currentSong) return;
+  const duration = state.duration || Number(state.currentSong.duration) || 0;
+  const t = controllerDisplayTime({
+    currentTime: state.currentTime,
+    isPlaying: state.isPlaying,
+    reportedAt: state.timeReportedAt,
+    now: Date.now(),
+  });
+  updateProgressUI(duration ? Math.min(t, duration) : t, duration);
+}
+
+let controllerProgressTimer = null;
+export function startControllerProgressTicker() {
+  if (!state.controller || controllerProgressTimer) return;
+  controllerProgressTimer = setInterval(updateControllerProgress, 250);
 }
 
 export async function syncQueue() {
@@ -74,6 +102,7 @@ export function startSync() {
   if (!state.roomCode) return;
   if (state.eventSource) state.eventSource.close();
   syncQueue();
+  startControllerProgressTicker();
   const es = new EventSource(`/api/rooms/${state.roomCode}/events`);
   state.eventSource = es;
   es.addEventListener('message', (e) => {

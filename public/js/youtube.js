@@ -20,12 +20,14 @@ export function loadYoutubeApi() {
 
 window.onYouTubeIframeAPIReady = () => {
   youtubeReady = true;
+  if (state.controller) return;
   if (state.currentSong && !state.vocallessActive) {
     createYoutubePlayer(state.currentSong.id);
   }
 };
 
 export function createYoutubePlayer(videoId) {
+  if (state.controller) return;
   if (!youtubeReady || !el.youtubePlayer) return;
   ensureYoutubePlayerMount(el.youtubePlayer);
   if (youtubePlayer) {
@@ -116,6 +118,7 @@ function syncYoutubeProgress() {
       const d = youtubePlayer.getDuration();
       updateProgressUI(t, d);
       updateLyrics(t * 1000);
+      import('./player.js').then(({ reportPlaybackTime }) => reportPlaybackTime(t, d));
     } catch (e) {}
   }, 500);
 }

@@ -135,10 +135,10 @@ async function init() {
   updateRangeFill(el.volumeBar);
   startIdleWatcher();
   initQueueState();
-  loadYoutubeApi();
   window.addEventListener('resize', debounce(initQueueState, 200));
 
   await checkController();
+  if (!state.controller) loadYoutubeApi();
 
   const roomFromUrl = getRoomFromUrl();
   if (roomFromUrl) {

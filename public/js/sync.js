@@ -7,3 +7,17 @@ export function shouldSeekToRoomTime(prevServerTime, nextServerTime) {
 export function shouldStopHostPlayback(prevSong, nextSong, isController) {
   return !isController && !!prevSong && !nextSong;
 }
+
+export function shouldHostSeek({ prevSongId, nextSongId, prevSeekSeq, nextSeekSeq, currentTime }) {
+  if (!nextSongId) return false;
+  if (!prevSongId && Number(currentTime) > 0) return true;
+  return (Number(nextSeekSeq) || 0) !== (Number(prevSeekSeq) || 0);
+}
+
+export function controllerDisplayTime({ currentTime, isPlaying, reportedAt, now }) {
+  const base = Number(currentTime) || 0;
+  if (!isPlaying) return base;
+  const started = Number(reportedAt) || 0;
+  const elapsed = Math.max(0, ((Number(now) || 0) - started) / 1000);
+  return base + elapsed;
+}

@@ -197,6 +197,9 @@ function playVocallessAudio(song) {
       if (!state.vocallessActive) return;
       updateProgressUI(vocalAudio.currentTime, vocalAudio.duration || 0);
       updateLyrics(vocalAudio.currentTime * 1000);
+      import('./player.js').then(({ reportPlaybackTime }) => {
+        reportPlaybackTime(vocalAudio.currentTime, vocalAudio.duration || 0);
+      });
     });
     vocalAudio.addEventListener('loadedmetadata', () => {
       updateProgressUI(vocalAudio.currentTime, vocalAudio.duration || 0);

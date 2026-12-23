@@ -205,6 +205,14 @@ export async function togglePlay() {
     } else {
       await serverApi(`/api/rooms/${state.roomCode}/control/pause`, { method: 'POST' });
       pauseMedia();
+      lastReportedAt = 0;
+      const t = state.vocallessActive && vocalAudio
+        ? vocalAudio.currentTime
+        : (youtubePlayer?.getCurrentTime ? youtubePlayer.getCurrentTime() : 0);
+      const d = state.vocallessActive && vocalAudio
+        ? (vocalAudio.duration || 0)
+        : (youtubePlayer?.getDuration ? youtubePlayer.getDuration() : 0);
+      reportPlaybackTime(t, d);
     }
   } catch (e) {}
   syncQueue();
@@ -225,10 +233,23 @@ export function updateProgressUI(t, d) {
   }
 }
 
+let lastReportedAt = 0;
+
+export function reportPlaybackTime(time, duration) {
+  if (state.controller || !state.roomCode || !state.currentSong) return;
+  const now = Date.now();
+  if (now - lastReportedAt < 1000) return;
+  lastReportedAt = now;
+  serverApi(`/api/rooms/${state.roomCode}/control/time`, {
+    method: 'POST',
+    body: JSON.stringify({ time, duration }),
+  }).catch(() => {});
+}
+
 export async function onSeek() {
   if (!state.roomCode) return;
   const time = Number(el.progressBar.value);
-  seekMedia(time);
+  if (!state.controller) seekMedia(time);
   try {
     await serverApi(`/api/rooms/${state.roomCode}/control/seek`, { method: 'POST', body: JSON.stringify({ time }) });
   } catch (e) {}

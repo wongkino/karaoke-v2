@@ -19,6 +19,13 @@ db.exec(`
   );
 `);
 
+try {
+  db.exec('ALTER TABLE rooms ADD COLUMN seek_seq INTEGER NOT NULL DEFAULT 0');
+} catch (e) {}
+try {
+  db.exec('ALTER TABLE rooms ADD COLUMN duration REAL NOT NULL DEFAULT 0');
+} catch (e) {}
+
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I
 
 function generateRoomCode() {
@@ -55,6 +62,8 @@ function getRoom(code) {
     currentSong: row.current_song ? JSON.parse(row.current_song) : null,
     isPlaying: !!row.is_playing,
     currentTime: row.current_time,
+    duration: row.duration || 0,
+    seekSeq: row.seek_seq || 0,
     createdAt: row.created_at,
     expiresAt: row.expires_at
   };
@@ -63,7 +72,7 @@ function getRoom(code) {
 function saveRoom(room) {
   db.prepare(`
     UPDATE rooms
-    SET queue = ?, current_index = ?, current_song = ?, is_playing = ?, current_time = ?
+    SET queue = ?, current_index = ?, current_song = ?, is_playing = ?, current_time = ?, seek_seq = ?, duration = ?
     WHERE code = ?
   `).run(
     JSON.stringify(room.queue),
@@ -71,6 +80,8 @@ function saveRoom(room) {
     room.currentSong ? JSON.stringify(room.currentSong) : null,
     room.isPlaying ? 1 : 0,
     room.currentTime,
+    Number(room.seekSeq) || 0,
+    Number(room.duration) || 0,
     room.code
   );
 }

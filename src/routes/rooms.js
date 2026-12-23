@@ -2,6 +2,7 @@
 const express = require('express');
 const { createRoom, getRoom } = require('../db');
 const { addClient, touchRoom } = require('../sse');
+const { playAt, applySeek, applyTimeReport, resetPlayback } = require('../room-playback');
 
 const router = express.Router();
 
@@ -54,6 +55,7 @@ router.post('/:code/queue/remove', loadRoom, (req, res) => {
     room.currentIndex = -1;
     room.currentSong = null;
     room.isPlaying = false;
+    resetPlayback(room);
   } else if (room.currentIndex > idx) {
     room.currentIndex--;
   }
@@ -67,6 +69,7 @@ router.post('/:code/queue/clear', loadRoom, (req, res) => {
   room.currentIndex = -1;
   room.currentSong = null;
   room.isPlaying = false;
+  resetPlayback(room);
   touchRoom(room);
   res.json(room);
 });
@@ -100,17 +103,15 @@ router.post('/:code/queue/reorder', loadRoom, (req, res) => {
 
 // --- Playback control ---
 
-function playAt(room, idx) {
-  room.currentIndex = idx;
-  room.currentSong = room.queue[idx];
-  room.isPlaying = true;
+function startPlayback(room, idx) {
+  playAt(room, idx);
   touchRoom(room);
 }
 
 router.post('/:code/control/play', loadRoom, (req, res) => {
   const { room } = req;
   const idx = Number(req.body.index);
-  if (idx >= 0 && idx < room.queue.length) playAt(room, idx);
+  if (idx >= 0 && idx < room.queue.length) startPlayback(room, idx);
   res.json(room);
 });
 
@@ -124,7 +125,7 @@ router.post('/:code/control/pause', loadRoom, (req, res) => {
 router.post('/:code/control/next', loadRoom, (req, res) => {
   const { room } = req;
   if (room.queue.length) {
-    playAt(room, room.currentIndex + 1 >= room.queue.length ? 0 : room.currentIndex + 1);
+    startPlayback(room, room.currentIndex + 1 >= room.queue.length ? 0 : room.currentIndex + 1);
   }
   res.json(room);
 });
@@ -132,14 +133,21 @@ router.post('/:code/control/next', loadRoom, (req, res) => {
 router.post('/:code/control/prev', loadRoom, (req, res) => {
   const { room } = req;
   if (room.queue.length) {
-    playAt(room, room.currentIndex <= 0 ? room.queue.length - 1 : room.currentIndex - 1);
+    startPlayback(room, room.currentIndex <= 0 ? room.queue.length - 1 : room.currentIndex - 1);
   }
   res.json(room);
 });
 
 router.post('/:code/control/seek', loadRoom, (req, res) => {
   const { room } = req;
-  room.currentTime = Number(req.body.time) || 0;
+  applySeek(room, req.body.time);
+  touchRoom(room);
+  res.json(room);
+});
+
+router.post('/:code/control/time', loadRoom, (req, res) => {
+  const { room } = req;
+  applyTimeReport(room, req.body.time, req.body.duration);
   touchRoom(room);
   res.json(room);
 });
