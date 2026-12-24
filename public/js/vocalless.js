@@ -33,7 +33,8 @@ export function precacheVocallessQueue() {
   for (const song of state.queue) {
     if (!song?.id || vocallessRequested.has(song.id)) continue;
     vocallessRequested.add(song.id);
-    serverApi(`/api/vocalless/${song.id}/prepare`, { method: 'POST' }).catch(() => {});
+    serverApi(`/api/vocalless/${song.id}/prepare?room=${state.roomCode}`, { method: 'POST' })
+      .catch(() => vocallessRequested.delete(song.id));
   }
 }
 
@@ -102,7 +103,7 @@ export async function startVocallessMode(song, opts = {}) {
 
   if (action === 'prepare' || opts.retry) {
     try {
-      const resp = await serverApi(`/api/vocalless/${song.id}/prepare`, { method: 'POST' });
+      const resp = await serverApi(`/api/vocalless/${song.id}/prepare?room=${state.roomCode}`, { method: 'POST' });
       if (!isCurrentVocallessSession(session, song.id)) return;
       state.vocallessStatus = resp.status;
       state.vocallessError = resp.error || '';

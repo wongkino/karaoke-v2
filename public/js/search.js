@@ -1,6 +1,6 @@
 // YouTube search panel UI
 import { state, el } from './state.js';
-import { serverApi, toTC, parseYoutubeTitle, placeholderCover } from './utils.js';
+import { serverApi, toTC, parseYoutubeTitle, placeholderCover, formatTime, showToast } from './utils.js';
 import { addToQueue } from './queue.js';
 import { manageIdleClass } from './player.js';
 
@@ -58,12 +58,16 @@ export async function doSearch() {
   await doYoutubeSearch(query);
 }
 
+let searchRequest = 0;
+
 async function doYoutubeSearch(query) {
+  const request = ++searchRequest;
   openSearch();
   el.searchEmpty.textContent = '搜尋 YouTube 中…';
   el.searchResultsList.innerHTML = '';
   try {
     const resp = await serverApi(`/api/youtube/search?q=${encodeURIComponent(query)}`);
+    if (request !== searchRequest) return;
     const items = resp?.items || [];
     if (!items.length) {
       el.searchEmpty.textContent = '找不到相關 YouTube 影片。';
@@ -72,6 +76,7 @@ async function doYoutubeSearch(query) {
     el.searchEmpty.classList.add('hidden');
     renderYoutubeResults(items);
   } catch (err) {
+    if (request !== searchRequest) return;
     el.searchEmpty.textContent = 'YouTube 搜尋失敗：' + err.message;
     el.searchEmpty.classList.remove('hidden');
   }
@@ -107,7 +112,7 @@ function renderYoutubeResults(items) {
     title.textContent = toTC(video.title) || '未知影片';
     const meta = document.createElement('div');
     meta.className = 'meta';
-    meta.textContent = toTC(video.channelTitle) || '—';
+    meta.textContent = (toTC(video.channelTitle) || '—') + (song.duration ? `　${formatTime(song.duration)}` : '');
     info.appendChild(title);
     info.appendChild(meta);
     li.appendChild(info);
@@ -116,11 +121,13 @@ function renderYoutubeResults(items) {
     action.className = 'btn-icon';
     action.setAttribute('aria-label', '加入播放列表');
     action.innerHTML = '<svg width="18" height="18"><use href="#icon-plus"></use></svg>';
-    action.addEventListener('click', (e) => { e.stopPropagation(); addToQueue(song, !state.controller); });
+    const add = () => addToQueue(song, !state.controller)
+      .catch(() => showToast('加入失敗，請再試一次'));
+    action.addEventListener('click', (e) => { e.stopPropagation(); add(); });
     li.appendChild(action);
 
-    li.addEventListener('click', () => addToQueue(song, !state.controller));
-    li.addEventListener('keydown', (e) => { if (e.key === 'Enter') addToQueue(song, !state.controller); });
+    li.addEventListener('click', add);
+    li.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === li) add(); });
     el.searchResultsList.appendChild(li);
   }
 }

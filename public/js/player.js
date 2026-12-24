@@ -9,7 +9,10 @@ import { vocalAudio, stopVocalAudio, startVocallessMode, updateVrToggleUI } from
 import { loadLyrics, renderLyrics, updateLyrics } from './lyrics.js';
 import { renderQueue, playIndex, syncQueue } from './queue.js';
 
+let nowPlayingKey = null;
+
 export function resetNowPlaying() {
+  nowPlayingKey = null;
   el.trackTitle.textContent = '—';
   el.trackArtist.textContent = '—';
   el.coverArt.innerHTML = '';
@@ -80,6 +83,9 @@ export function toggleLyrics() {
 }
 
 export function updateNowPlaying(song) {
+  const key = JSON.stringify([song.id, song.title, song.artist, song.coverArt]);
+  if (key === nowPlayingKey) return;
+  nowPlayingKey = key;
   el.trackTitle.textContent = toTC(song.title) || '未知歌曲';
   el.trackArtist.textContent = toTC(song.artist) || '—';
   el.coverArt.innerHTML = '';
@@ -327,7 +333,12 @@ let idleTimer = null;
 export function manageIdleClass() {
   document.body.classList.remove('idle');
   clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => document.body.classList.add('idle'), 3000);
+  idleTimer = setTimeout(() => {
+    // Only the big screen goes chrome-free, and only while nobody is using it
+    const busy = state.controller || !state.isPlaying || state.searchOpen
+      || document.activeElement?.tagName === 'INPUT';
+    if (!busy) document.body.classList.add('idle');
+  }, 3000);
 }
 
 export function startIdleWatcher() {
@@ -360,6 +371,8 @@ function controllerUrl() {
 
 export function setQrCorner() {
   if (!el.qrCornerImg || state.controller || !state.roomCode) return;
+  const code = document.querySelector('#qr-corner-code');
+  if (code) code.textContent = state.roomCode;
   el.qrCornerImg.src = `/api/qr?url=${encodeURIComponent(controllerUrl())}`;
 }
 

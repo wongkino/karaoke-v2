@@ -72,7 +72,13 @@ function createVocallessQueue({ concurrency = 2, runJob }) {
     jobs.set(id, { status: 'ready', error: null, promise: Promise.resolve({ ok: true }) });
   }
 
-  return { enqueue, getStatus, markReady };
+  // Drop a finished job whose file no longer exists, so it can be rebuilt
+  function forget(id) {
+    const status = jobs.get(id)?.status;
+    if (status === 'ready' || status === 'error') jobs.delete(id);
+  }
+
+  return { enqueue, getStatus, markReady, forget };
 }
 
 module.exports = { createVocallessQueue };

@@ -87,9 +87,9 @@
           </div>
           <p class="vocalless-status hidden" id="vocalless-status" role="status"></p>
           <div class="lyrics-offset" id="lyrics-offset" aria-label="歌詞時間調整">
-            <button id="lyrics-offset-minus" class="btn-ghost" aria-label="歌詞延後">−</button>
+            <button id="lyrics-offset-minus" class="btn-ghost" aria-label="歌詞提前">−</button>
             <span id="lyrics-offset-value">0.0s</span>
-            <button id="lyrics-offset-plus" class="btn-ghost" aria-label="歌詞提前">+</button>
+            <button id="lyrics-offset-plus" class="btn-ghost" aria-label="歌詞延後">+</button>
           </div>
           <div class="youtube-player hidden" id="youtube-player" aria-hidden="true">
             <div id="youtube-player-inner"></div>
@@ -119,6 +119,7 @@
       <div class="qr-corner" id="qr-corner">
         <img id="qr-corner-img" src="" alt="點歌 QR Code">
         <span class="qr-corner-label">掃碼點歌</span>
+        <strong class="qr-corner-code" id="qr-corner-code"></strong>
       </div>
 
       <footer class="player-bar">
@@ -152,13 +153,13 @@
 
         <div class="extra">
           <button id="vr-toggle" class="btn-icon hidden" aria-label="切換去人聲" aria-pressed="false">
-            <span>消</span>
+            <span>去人聲</span>
           </button>
           <button id="mv-toggle" class="btn-icon hidden" aria-label="切換 MV 顯示" aria-pressed="true">
             <span>MV</span>
           </button>
           <button id="lyrics-toggle" class="btn-icon hidden" aria-label="切換歌詞顯示" aria-pressed="true">
-            <span>詞</span>
+            <span>歌詞</span>
           </button>
           <button id="fullscreen-btn" class="btn-icon" aria-label="全螢幕">
             <svg id="fullscreen-icon" width="20" height="20"><use href="#icon-fullscreen"></use></svg>
@@ -176,6 +177,8 @@
 
     </section>
   </div>
+
+  <div class="toast" id="toast" role="status"></div>
 
   <script src="opencc-js.full.js"></script>
   <script type="module" src="js/main.js"></script>

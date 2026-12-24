@@ -12,7 +12,8 @@ router.get('/search', async (req, res) => {
   target.searchParams.set('type', 'video');
   try {
     const ivRes = await fetch(target.toString(), {
-      headers: { 'User-Agent': BROWSER_UA }
+      headers: { 'User-Agent': BROWSER_UA },
+      signal: AbortSignal.timeout(10000)
     });
     if (!ivRes.ok) throw new Error(`Invidious HTTP ${ivRes.status}`);
     const data = await ivRes.json();

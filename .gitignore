@@ -7,3 +7,5 @@ node_modules/
 rooms.db*
 *cookies*.txt
 youtube-cookies.txt
+
+data/

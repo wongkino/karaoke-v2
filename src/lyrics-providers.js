@@ -1,6 +1,9 @@
 // Lyrics provider implementations and orchestration
-const https = require('https');
 const { BROWSER_UA } = require('./config');
+
+const TIMEOUT_MS = 6000;
+// One slow provider must not stall the whole fallback chain
+const fetchWithTimeout = (url, opts = {}) => fetch(url, { ...opts, signal: AbortSignal.timeout(TIMEOUT_MS) });
 
 function hasTimestamp(text) {
   return /\[\d{1,2}:\d{1,2}/.test(text);
@@ -9,7 +12,7 @@ function hasTimestamp(text) {
 async function lyricsLrclib(artist, title) {
   const q = encodeURIComponent(`${artist} ${title}`.trim());
   const lrclibUrl = `https://lrclib.net/api/search?q=${q}`;
-  const lrclibRes = await fetch(lrclibUrl);
+  const lrclibRes = await fetchWithTimeout(lrclibUrl);
   if (!lrclibRes.ok) throw new Error(`LRCLIB HTTP ${lrclibRes.status}`);
   const results = await lrclibRes.json();
   if (!results || !results.length) return null;
@@ -21,7 +24,7 @@ async function lyricsLrclib(artist, title) {
 
 async function lyricsLyricsOvh(artist, title) {
   const url = `https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`;
-  const res = await fetch(url);
+  const res = await fetchWithTimeout(url);
   if (!res.ok) return null;
   const data = await res.json();
   if (!data.lyrics) return null;
@@ -35,7 +38,7 @@ async function lyricsNetease(artist, title) {
     'User-Agent': BROWSER_UA,
     'Referer': 'https://music.163.com/'
   };
-  const searchRes = await fetch(searchUrl, { headers });
+  const searchRes = await fetchWithTimeout(searchUrl, { headers });
   if (!searchRes.ok) throw new Error(`NetEase search HTTP ${searchRes.status}`);
   const searchData = await searchRes.json();
   const songs = searchData?.result?.songs || [];
@@ -52,7 +55,7 @@ async function lyricsNetease(artist, title) {
   }) || songs[0];
 
   const lyricUrl = `https://music.163.com/api/song/lyric?id=${song.id}&lv=1&kv=1&tv=-1`;
-  const lyricRes = await fetch(lyricUrl, { headers });
+  const lyricRes = await fetchWithTimeout(lyricUrl, { headers });
   if (!lyricRes.ok) throw new Error(`NetEase lyric HTTP ${lyricRes.status}`);
   const lyricData = await lyricRes.json();
   const text = lyricData?.lrc?.lyric || lyricData?.tlyric?.lyric || '';
@@ -60,41 +63,9 @@ async function lyricsNetease(artist, title) {
   return { lyrics: text, source: 'netease' };
 }
 
-function fetchTextIgnoreTls(url, opts = {}) {
-  return new Promise((resolve, reject) => {
-    https.get(url, { headers: opts.headers, rejectUnauthorized: false }, (res) => {
-      const chunks = [];
-      res.on('data', c => chunks.push(c));
-      res.on('end', () => resolve(Buffer.concat(chunks).toString()));
-    }).on('error', reject);
-  });
-}
-
-async function lyricsTextyl(artist, title) {
-  const q = encodeURIComponent(`${artist} ${title}`.trim());
-  const url = `https://api.textyl.co/api/lyrics?q=${q}`;
-  try {
-    const text = await fetchTextIgnoreTls(url, {
-      headers: { 'User-Agent': BROWSER_UA }
-    });
-    const data = JSON.parse(text);
-    if (!Array.isArray(data) || !data.length) return null;
-    const lines = data.map(line => {
-      const sec = Number(line.seconds) || 0;
-      const mm = Math.floor(sec / 60);
-      const ss = (sec % 60).toFixed(2).padStart(5, '0');
-      return `[${mm}:${ss}] ${line.lyrics || ''}`;
-    });
-    return { lyrics: lines.join('\n'), source: 'textyl' };
-  } catch (err) {
-    console.warn('Textyl fetch failed', err.message);
-    return null;
-  }
-}
-
 async function lyricsLyrist(artist, title) {
   const url = `https://lyrist.vercel.app/lyrics/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`;
-  const res = await fetch(url, {
+  const res = await fetchWithTimeout(url, {
     headers: { 'User-Agent': BROWSER_UA }
   });
   if (!res.ok) return null;
@@ -144,7 +115,7 @@ async function lyricsUnison(artist, title, duration = 0) {
   url.searchParams.set('song', title);
   if (duration > 0) url.searchParams.set('duration', String(duration));
 
-  const res = await fetch(url.toString(), {
+  const res = await fetchWithTimeout(url.toString(), {
     headers: { 'User-Agent': BROWSER_UA }
   });
   if (!res.ok) return null;
@@ -166,7 +137,6 @@ function providerLabel(name) {
     lrclib: 'LRCLIB',
     lyricsovh: 'Lyrics.ovh',
     netease: '網易雲音樂',
-    textyl: 'Textyl.co',
     lyrist: 'Lyrist',
     unison: 'Unison'
   };
@@ -177,7 +147,6 @@ const lyricsProviders = {
   lrclib: lyricsLrclib,
   lyricsovh: lyricsLyricsOvh,
   netease: lyricsNetease,
-  textyl: lyricsTextyl,
   lyrist: lyricsLyrist,
   unison: lyricsUnison,
 };

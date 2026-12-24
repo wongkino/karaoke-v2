@@ -9,4 +9,10 @@ services:
       - .env
     environment:
       - PORT=3001
+      - DATA_DIR=/app/data
+    volumes:
+      - karaoke-data:/app/data
     restart: unless-stopped
+
+volumes:
+  karaoke-data:
