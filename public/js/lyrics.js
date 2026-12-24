@@ -2,71 +2,27 @@
 import { state, el } from './state.js';
 import { serverApi, toTC } from './utils.js';
 import { youtubePlayer, showYoutubePlayer } from './youtube.js';
+import { parseLrc } from './lrc.js';
+import { vocalAudio } from './vocalless.js';
 import { seekMedia, coverImageSrc, setMvMode } from './player.js';
-
-function isLyricsMetaLine(text) {
-  const t = text.trim();
-  // Skip common credit/metadata lines like "詞：黃偉文", "作曲：陳小霞", "演唱：王菲", etc.
-  // Require the keyword to be at the start and followed by a colon, so real lyrics like "詞不達意" are not removed.
-  return /^(词|詞|曲|編|编|監|监|演唱|歌手|专辑|專輯|album|artist|title|lyrics|composer|music|producer|arranged|mixed|mastered|製作|作词|作詞|作曲|编曲|編曲|监制|監製)\s*[:：]/i.test(t);
-}
-
-function parseLrc(text) {
-  const lines = [];
-  let offset = 0;
-  const timeRegex = /\[(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?\]/g;
-  const offsetRegex = /\[offset:([+-]?\d+)\]/;
-  const offsetMatch = text.match(offsetRegex);
-  if (offsetMatch) offset = parseInt(offsetMatch[1], 10);
-
-  for (const rawLine of text.split(/\r?\n/)) {
-    const tags = [];
-    let m;
-    while ((m = timeRegex.exec(rawLine)) !== null) tags.push(m);
-    if (!tags.length) {
-      const clean = rawLine.replace(/\[[^\]]*\]/g, '').trim();
-      if (clean && !isLyricsMetaLine(clean)) lines.push({ time: null, text: clean });
-      continue;
-    }
-    const textPart = rawLine.replace(timeRegex, '').trim();
-    if (isLyricsMetaLine(textPart)) continue;
-    for (const tag of tags) {
-      const min = parseInt(tag[1], 10);
-      const sec = parseInt(tag[2], 10);
-      const msPart = tag[3] || '0';
-      let ms = parseInt(msPart, 10);
-      if (msPart.length === 2) ms *= 10;
-      else if (msPart.length === 1) ms *= 100;
-      const time = ((min * 60 + sec) * 1000 + ms) + offset;
-      lines.push({ time, text: textPart });
-    }
-  }
-  const synced = lines.some(l => l.time !== null);
-  const sorted = lines
-    .filter(l => synced ? l.time !== null : true)
-    .sort((a, b) => {
-      if (a.time === null) return 1;
-      if (b.time === null) return -1;
-      return a.time - b.time;
-    });
-  return { lines: sorted, synced, offset };
-}
 
 function providerLabel(name) {
   const labels = {
     lrclib: 'LRCLIB',
     lyricsovh: 'Lyrics.ovh',
     netease: '網易雲音樂',
-    textyl: 'Textyl.co',
     lyrist: 'Lyrist',
     unison: 'Unison'
   };
   return labels[name] || name;
 }
 
-const LYRICS_PROVIDER_OPTIONS = ['netease', 'unison', 'lrclib', 'lyricsovh', 'lyrist', 'textyl'];
+const LYRICS_PROVIDER_OPTIONS = ['netease', 'unison', 'lrclib', 'lyricsovh', 'lyrist'];
+
+let lyricsRequest = 0;
 
 export async function loadLyrics(song, opts = {}) {
+  const request = ++lyricsRequest;
   state.lyrics = [];
   state.activeLine = -1;
   state.lyricsSynced = false;
@@ -80,7 +36,6 @@ export async function loadLyrics(song, opts = {}) {
 
   let lines = [];
   let synced = false;
-  let offset = 0;
   let source = '';
   let attempts = [];
 
@@ -94,12 +49,13 @@ export async function loadLyrics(song, opts = {}) {
       const parsed = parseLrc(resp.lyrics);
       lines = parsed.lines;
       synced = parsed.synced;
-      offset = parsed.offset;
       source = resp.source || '';
     }
   } catch (e) {
     console.warn('lyrics search failed', e);
   }
+  // A newer song or source was requested while this one was in flight
+  if (request !== lyricsRequest) return;
 
   if (!lines.length) {
     renderNoLyrics(song, attempts, { artist, title });
@@ -111,7 +67,7 @@ export async function loadLyrics(song, opts = {}) {
   }
   state.lyrics = lines;
   state.lyricsSynced = synced;
-  state.lyricsOffset = offset;
+  state.lyricsOffset = 0;
   updateLyricsOffsetUI();
   renderLyrics(lines, synced, source, attempts);
 }
@@ -186,6 +142,8 @@ async function manualLyricsSearch(song, artist, title, source = '') {
 }
 
 export function renderEmptyLyrics() {
+  lyricsRequest += 1;
+  state.lyrics = [];
   showYoutubePlayer(false);
   setMvMode(false);
   el.lyricsContent.innerHTML = '<p class="empty-lyrics">選擇一首歌開始播放，歌詞會即時同步顯示。</p>';
@@ -293,6 +251,8 @@ function updateLyricsOffsetUI() {
 export function adjustLyricsOffset(deltaSec) {
   state.lyricsOffset += deltaSec * 1000;
   updateLyricsOffsetUI();
-  const t = youtubePlayer?.getCurrentTime ? youtubePlayer.getCurrentTime() : 0;
+  const t = state.vocallessActive && vocalAudio
+    ? vocalAudio.currentTime
+    : (youtubePlayer?.getCurrentTime ? youtubePlayer.getCurrentTime() : 0);
   updateLyrics(t * 1000);
 }

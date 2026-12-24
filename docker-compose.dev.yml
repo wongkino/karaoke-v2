@@ -15,6 +15,7 @@ services:
     volumes:
       - ./public:/app/public:ro
       - ./server.js:/app/server.js:ro
+      - ./src:/app/src:ro
       - ./package.json:/app/package.json:ro
       - ./package-lock.json:/app/package-lock.json:ro
     restart: unless-stopped

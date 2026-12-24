@@ -1399,3 +1399,150 @@ body.controller-mode .search-results-list li {
     scroll-behavior: auto !important;
   }
 }
+
+/* Karaoke lyrics: the line being sung is the one thing that stands out */
+.lyrics-content .line.active,
+body.mv-mode .lyrics-content .line.active {
+  color: var(--accent-2);
+}
+
+body.mv-mode .lyrics-content .line {
+  white-space: normal;
+}
+
+body.mv-mode .lyrics-content .line.active {
+  font-size: clamp(24px, 4.4vw, 48px);
+  font-weight: 700;
+}
+
+/* During the intro, show the first two lines so singers can get ready */
+body.mv-mode .lyrics-content:not(:has(.line.active)) .line:not(.unsynced):nth-child(-n+3) {
+  display: block;
+}
+
+body.mv-mode .lyrics-source-row {
+  position: absolute;
+  top: 6px;
+  right: 12px;
+  margin: 0;
+}
+
+/* Join card: code readable from across the room */
+.qr-corner {
+  width: 120px;
+}
+
+.qr-corner img {
+  width: 104px;
+  height: 104px;
+}
+
+.qr-corner-code {
+  font-size: 22px;
+  letter-spacing: 0.15em;
+  color: var(--accent);
+}
+
+#player-screen:has(.search-results.open) ~ .qr-corner,
+#player-screen:has(.search-results.open) .qr-corner {
+  display: none;
+}
+
+@media (max-width: 599px) {
+  .qr-corner {
+    display: none;
+  }
+}
+
+/* Queue actions */
+.queue-list li .bump {
+  opacity: 0;
+  padding: 0 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.queue-list li:hover .bump,
+.queue-list li:focus-within .bump {
+  opacity: 1;
+}
+
+/* Touch screens have no hover and no HTML5 drag */
+@media (hover: none) {
+  .queue-list li .bump,
+  .queue-list li .remove {
+    opacity: 1;
+    min-width: 44px;
+    height: 44px;
+  }
+
+  .queue-list li .drag-handle {
+    display: none;
+  }
+}
+
+body.controller-mode #queue-toggle {
+  display: none;
+}
+
+/* Video-shaped thumbnails make versions easier to tell apart */
+.search-results-list .thumb {
+  width: 96px;
+  height: 54px;
+}
+
+.search-results-list .title {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  top: calc(var(--header-h) + 12px);
+  max-width: calc(100% - 32px);
+  padding: 10px 16px;
+  border-radius: var(--radius-md);
+  background: var(--text);
+  color: var(--bg);
+  font-size: 14px;
+  font-weight: 600;
+  transform: translateX(-50%);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 150ms ease, visibility 150ms;
+  z-index: 40;
+}
+
+.toast.show {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* Text labels on the player bar toggles must stay on one line */
+#vr-toggle,
+#mv-toggle,
+#lyrics-toggle {
+  white-space: nowrap;
+  padding: 0 8px;
+}
+
+.extra {
+  gap: 6px;
+}
+
+@media (min-width: 900px) {
+  .player-bar {
+    grid-template-columns: 220px minmax(0, 1fr) auto;
+  }
+}
+
+/* Keep the queue clear of the join card that sits over its lower corner */
+@media (min-width: 900px) {
+  body:not(.controller-mode) .queue-panel {
+    padding-bottom: 204px;
+  }
+}

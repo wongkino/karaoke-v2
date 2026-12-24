@@ -1,7 +1,8 @@
 // Room lifecycle, queue management and playback control routes
 const express = require('express');
 const { createRoom, getRoom } = require('../db');
-const { addClient, touchRoom } = require('../sse');
+const { addClient, touchRoom, touchProgress } = require('../sse');
+const { sanitizeSong, MAX_QUEUE } = require('../song');
 const { playAt, applySeek, applyTimeReport, resetPlayback } = require('../room-playback');
 
 const router = express.Router();
@@ -26,7 +27,8 @@ router.get('/:code', loadRoom, (req, res) => {
 router.get('/:code/events', loadRoom, (req, res) => {
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache',
+    // no-transform keeps the compression middleware from buffering the stream
+    'Cache-Control': 'no-cache, no-transform',
     'Connection': 'keep-alive'
   });
   res.write(`data: ${JSON.stringify(req.room)}\n\n`);
@@ -37,8 +39,9 @@ router.get('/:code/events', loadRoom, (req, res) => {
 
 router.post('/:code/queue/add', loadRoom, (req, res) => {
   const { room } = req;
-  const song = req.body;
-  if (!song || !song.id) return res.status(400).json({ error: 'invalid song' });
+  const song = sanitizeSong(req.body);
+  if (!song) return res.status(400).json({ error: 'invalid song' });
+  if (room.queue.length >= MAX_QUEUE) return res.status(400).json({ error: 'queue is full' });
   room.queue.push(song);
   touchRoom(room);
   res.json(room);
@@ -148,7 +151,7 @@ router.post('/:code/control/seek', loadRoom, (req, res) => {
 router.post('/:code/control/time', loadRoom, (req, res) => {
   const { room } = req;
   applyTimeReport(room, req.body.time, req.body.duration);
-  touchRoom(room);
+  touchProgress(room);
   res.json(room);
 });
 

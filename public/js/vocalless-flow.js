@@ -10,5 +10,5 @@ export function nextVocallessAction(status) {
 
 export function vocallessErrorText(detail) {
   const reason = detail ? `：${detail}` : '';
-  return `去人聲失敗${reason}。原曲會繼續播放，再按一次「消」可重試。`;
+  return `去人聲失敗${reason}。原曲會繼續播放，再按一次「去人聲」可重試。`;
 }

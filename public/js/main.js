@@ -1,6 +1,6 @@
 // Entry point: element cache, event binding, boot
 import { state, el } from './state.js';
-import { $, debounce } from './utils.js';
+import { $ } from './utils.js';
 import { getRoomFromUrl, showRoomScreen, createRoom, joinRoom } from './room.js';
 import { doSearch, closeSearch, onBrowseTabClick, onBrowseBack } from './search.js';
 import { toggleQueue, clearQueue, prev, next } from './queue.js';
@@ -120,8 +120,10 @@ function bindEvents() {
   });
 }
 
+const desktopQuery = window.matchMedia('(min-width: 900px)');
+
 function initQueueState() {
-  const isDesktop = window.innerWidth >= 900;
+  const isDesktop = desktopQuery.matches;
   state.queueOpen = isDesktop;
   el.queuePanel.classList.toggle('open', isDesktop);
   el.queuePanel.setAttribute('aria-hidden', String(!isDesktop));
@@ -135,7 +137,8 @@ async function init() {
   updateRangeFill(el.volumeBar);
   startIdleWatcher();
   initQueueState();
-  window.addEventListener('resize', debounce(initQueueState, 200));
+  // Only when crossing the breakpoint, so a mobile keyboard does not reset the panel
+  desktopQuery.addEventListener('change', initQueueState);
 
   await checkController();
   if (!state.controller) loadYoutubeApi();

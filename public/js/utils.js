@@ -90,3 +90,13 @@ export function parseYoutubeTitle(rawTitle, channelTitle) {
 
   return { title: title.trim(), artist: artist.trim() || channelTitle || '未知藝人' };
 }
+
+let toastTimer = null;
+export function showToast(message) {
+  const toast = $('#toast');
+  if (!toast) return;
+  toast.textContent = message;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 2500);
+}

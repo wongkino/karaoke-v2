@@ -1,9 +1,12 @@
 // SQLite persistence for karaoke rooms
 const path = require('path');
 const Database = require('better-sqlite3');
-const { ROOM_TTL_MS } = require('./config');
+const fs = require('fs');
+const { ROOM_TTL_MS, DATA_DIR } = require('./config');
 
-const db = new Database(path.join(__dirname, '..', 'rooms.db'));
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+const db = new Database(path.join(DATA_DIR, 'rooms.db'));
 db.pragma('journal_mode = WAL');
 
 db.exec(`
@@ -86,8 +89,20 @@ function saveRoom(room) {
   );
 }
 
+function saveProgress(room) {
+  db.prepare('UPDATE rooms SET current_time = ?, duration = ? WHERE code = ?')
+    .run(room.currentTime, Number(room.duration) || 0, room.code);
+}
+
+// Expired rooms were only removed when someone asked for them
+function purgeExpiredRooms() {
+  db.prepare('DELETE FROM rooms WHERE expires_at < ?').run(Date.now());
+}
+purgeExpiredRooms();
+setInterval(purgeExpiredRooms, 60 * 60 * 1000).unref();
+
 function deleteRoom(code) {
   db.prepare('DELETE FROM rooms WHERE code = ?').run(code);
 }
 
-module.exports = { createRoom, getRoom, saveRoom, deleteRoom };
+module.exports = { createRoom, getRoom, saveRoom, saveProgress, deleteRoom };

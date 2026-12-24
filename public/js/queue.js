@@ -1,6 +1,6 @@
 // Shared queue: server state sync (SSE) and queue UI rendering
 import { state, el } from './state.js';
-import { serverApi, toTC } from './utils.js';
+import { serverApi, toTC, showToast } from './utils.js';
 import {
   playSong, updateNowPlaying, resetNowPlaying, setMvMode,
   updateMvToggleUI, updateLyricsToggleUI, updateLyricsVisibility, stop,
@@ -25,6 +25,7 @@ export function applyServerState(s) {
   state.duration = Number(s.duration) || Number(s.currentSong?.duration) || 0;
   state.seekSeq = Number(s.seekSeq) || 0;
   state.timeReportedAt = Date.now();
+  if (!state.isPlaying) document.body.classList.remove('idle');
   renderQueue();
 
   if (state.currentSong) {
@@ -117,7 +118,9 @@ export async function addToQueue(song, playNow = false) {
   if (!state.roomCode) return;
   await serverApi(`/api/rooms/${state.roomCode}/queue/add`, { method: 'POST', body: JSON.stringify(song) });
   await syncQueue();
-  closeSearch();
+  // Phones stay on the results so several songs can be picked in a row
+  if (!state.controller) closeSearch();
+  showToast(`已加入：${toTC(song.title)}`);
   if (playNow) {
     const idx = state.queue.findIndex(s => s.id === song.id);
     if (idx >= 0) await playIndex(idx);
@@ -131,7 +134,8 @@ export async function removeFromQueue(idx) {
 }
 
 export async function clearQueue() {
-  if (!state.roomCode) return;
+  if (!state.roomCode || !state.queue.length) return;
+  if (!confirm('確定清空整個播放列表？')) return;
   await serverApi(`/api/rooms/${state.roomCode}/queue/clear`, { method: 'POST' });
   await syncQueue();
   stop();
@@ -139,28 +143,39 @@ export async function clearQueue() {
   resetNowPlaying();
 }
 
+// applyServerState already starts a song whose id changed; only restart an unchanged one
+async function controlAndPlay(action, body) {
+  const prevId = state.currentSong?.id;
+  await serverApi(`/api/rooms/${state.roomCode}/control/${action}`, {
+    method: 'POST',
+    body: body && JSON.stringify(body),
+  });
+  await syncQueue();
+  if (state.currentSong && state.currentSong.id === prevId) playSong(state.currentSong);
+}
+
 export async function playIndex(idx) {
   if (!state.roomCode || idx < 0 || idx >= state.queue.length) return;
-  await serverApi(`/api/rooms/${state.roomCode}/control/play`, { method: 'POST', body: JSON.stringify({ index: idx }) });
-  await syncQueue();
-  playSong(state.queue[idx]);
+  await controlAndPlay('play', { index: idx });
 }
 
 export async function next() {
   if (!state.roomCode) return;
-  await serverApi(`/api/rooms/${state.roomCode}/control/next`, { method: 'POST' });
-  await syncQueue();
-  if (state.currentSong) playSong(state.currentSong);
+  await controlAndPlay('next');
 }
 
 export async function prev() {
   if (!state.roomCode) return;
-  await serverApi(`/api/rooms/${state.roomCode}/control/prev`, { method: 'POST' });
-  await syncQueue();
-  if (state.currentSong) playSong(state.currentSong);
+  await controlAndPlay('prev');
 }
 
+let renderedQueueKey = null;
+
 export function renderQueue() {
+  // Room updates arrive every second; rebuilding then would break dragging and focus
+  const key = JSON.stringify([state.currentIndex, state.queue.map(s => [s.id, s.title, s.artist])]);
+  if (key === renderedQueueKey) return;
+  renderedQueueKey = key;
   el.queueList.innerHTML = '';
   if (!state.queue.length) {
     el.queueEmpty.classList.remove('hidden');
@@ -200,6 +215,19 @@ export function renderQueue() {
     info.appendChild(artist);
     li.appendChild(info);
 
+    if (i !== state.currentIndex && i !== state.currentIndex + 1) {
+      const bump = document.createElement('button');
+      bump.className = 'btn-icon bump';
+      bump.textContent = '插播';
+      bump.setAttribute('aria-label', '下一首播放');
+      bump.addEventListener('click', (e) => {
+        e.stopPropagation();
+        // Removing an earlier song shifts the current one down by one
+        reorderQueue(i, i < state.currentIndex ? state.currentIndex : state.currentIndex + 1);
+      });
+      li.appendChild(bump);
+    }
+
     const remove = document.createElement('button');
     remove.className = 'btn-icon remove';
     remove.setAttribute('aria-label', '移除');
@@ -208,7 +236,7 @@ export function renderQueue() {
     li.appendChild(remove);
 
     li.addEventListener('click', () => playIndex(i));
-    li.addEventListener('keydown', (e) => { if (e.key === 'Enter') playIndex(i); });
+    li.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === li) playIndex(i); });
 
     li.addEventListener('dragstart', (e) => {
       dragSrcIdx = i;

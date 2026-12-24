@@ -1,10 +1,12 @@
 // YouTube 卡拉ok v2 — entry point
 const express = require('express');
+const compression = require('compression');
 const path = require('path');
 const { PORT } = require('./src/config');
 
 const app = express();
-app.use(express.json({ limit: '10mb' }));
+app.use(compression());
+app.use(express.json({ limit: '100kb' }));
 
 // API routes
 app.use('/api/rooms', require('./src/routes/rooms'));
