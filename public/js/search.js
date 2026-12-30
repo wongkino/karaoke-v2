@@ -1,6 +1,6 @@
 // YouTube search panel UI
 import { state, el } from './state.js';
-import { serverApi, toTC, parseYoutubeTitle, placeholderCover, formatTime, showToast } from './utils.js';
+import { serverApi, setTextTC, parseYoutubeTitle, placeholderCover, formatTime, showToast } from './utils.js';
 import { addToQueue } from './queue.js';
 import { manageIdleClass } from './player.js';
 
@@ -102,6 +102,7 @@ function renderYoutubeResults(items) {
     const thumb = document.createElement('img');
     thumb.className = 'thumb';
     thumb.alt = '';
+    thumb.loading = 'lazy';
     thumb.src = song.coverArt || placeholderCover();
     li.appendChild(thumb);
 
@@ -109,10 +110,10 @@ function renderYoutubeResults(items) {
     info.className = 'info';
     const title = document.createElement('div');
     title.className = 'title';
-    title.textContent = toTC(video.title) || '未知影片';
+    setTextTC(title, video.title, '未知影片');
     const meta = document.createElement('div');
     meta.className = 'meta';
-    meta.textContent = (toTC(video.channelTitle) || '—') + (song.duration ? `　${formatTime(song.duration)}` : '');
+    setTextTC(meta, (video.channelTitle || '—') + (song.duration ? `　${formatTime(song.duration)}` : ''));
     info.appendChild(title);
     info.appendChild(meta);
     li.appendChild(info);

@@ -1,13 +1,13 @@
 // Playback orchestration, transport controls, volume, idle and fullscreen
 import { state, el } from './state.js';
-import { formatTime, serverApi, placeholderCover, toTC } from './utils.js';
+import { formatTime, serverApi, placeholderCover, setTextTC } from './utils.js';
 import {
   youtubePlayer, youtubeReady, createYoutubePlayer, loadYoutubeApi,
   showYoutubePlayer, playYoutube, pauseYoutube, seekYoutube, stopYoutube
 } from './youtube.js';
 import { vocalAudio, stopVocalAudio, startVocallessMode, updateVrToggleUI } from './vocalless.js';
 import { loadLyrics, renderLyrics, updateLyrics } from './lyrics.js';
-import { renderQueue, playIndex, syncQueue } from './queue.js';
+import { renderQueue, playIndex, syncQueue, applyServerState } from './queue.js';
 
 let nowPlayingKey = null;
 
@@ -86,8 +86,8 @@ export function updateNowPlaying(song) {
   const key = JSON.stringify([song.id, song.title, song.artist, song.coverArt]);
   if (key === nowPlayingKey) return;
   nowPlayingKey = key;
-  el.trackTitle.textContent = toTC(song.title) || '未知歌曲';
-  el.trackArtist.textContent = toTC(song.artist) || '—';
+  setTextTC(el.trackTitle, song.title, '未知歌曲');
+  setTextTC(el.trackArtist, song.artist, '—');
   el.coverArt.innerHTML = '';
   const img = document.createElement('img');
   img.alt = '';
@@ -190,15 +190,15 @@ export async function togglePlay() {
     if (state.queue.length) await playIndex(0);
     return;
   }
+  const sendPlay = async () => applyServerState(await serverApi(`/api/rooms/${state.roomCode}/control/play`, { method: 'POST', body: JSON.stringify({ index: state.currentIndex }) }));
+  const sendPause = async () => applyServerState(await serverApi(`/api/rooms/${state.roomCode}/control/pause`, { method: 'POST' }));
   if (state.controller) {
     try {
-      if (state.isPlaying) {
-        await serverApi(`/api/rooms/${state.roomCode}/control/pause`, { method: 'POST' });
-      } else {
-        await serverApi(`/api/rooms/${state.roomCode}/control/play`, { method: 'POST', body: JSON.stringify({ index: state.currentIndex }) });
-      }
-    } catch (e) {}
-    syncQueue();
+      if (state.isPlaying) await sendPause();
+      else await sendPlay();
+    } catch (e) {
+      syncQueue();
+    }
     return;
   }
   try {
@@ -206,10 +206,10 @@ export async function togglePlay() {
       ? (vocalAudio ? vocalAudio.paused : true)
       : (!youtubePlayer || youtubePlayer.getPlayerState() !== YT.PlayerState.PLAYING);
     if (isPaused) {
-      await serverApi(`/api/rooms/${state.roomCode}/control/play`, { method: 'POST', body: JSON.stringify({ index: state.currentIndex }) });
+      await sendPlay();
       playMedia();
     } else {
-      await serverApi(`/api/rooms/${state.roomCode}/control/pause`, { method: 'POST' });
+      await sendPause();
       pauseMedia();
       lastReportedAt = 0;
       const t = state.vocallessActive && vocalAudio
@@ -220,8 +220,9 @@ export async function togglePlay() {
         : (youtubePlayer?.getDuration ? youtubePlayer.getDuration() : 0);
       reportPlaybackTime(t, d);
     }
-  } catch (e) {}
-  syncQueue();
+  } catch (e) {
+    syncQueue();
+  }
 }
 
 export function updateProgressUI(t, d) {

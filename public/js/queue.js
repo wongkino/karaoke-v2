@@ -1,12 +1,12 @@
 // Shared queue: server state sync (SSE) and queue UI rendering
 import { state, el } from './state.js';
-import { serverApi, toTC, showToast } from './utils.js';
+import { serverApi, toTC, setTextTC, showToast } from './utils.js';
 import {
   playSong, updateNowPlaying, resetNowPlaying, setMvMode,
   updateMvToggleUI, updateLyricsToggleUI, updateLyricsVisibility, stop,
   playMedia, pauseMedia, seekMedia, updateProgressUI
 } from './player.js';
-import { shouldHostSeek, shouldStopHostPlayback, controllerDisplayTime } from './sync.js';
+import { shouldHostSeek, shouldStopHostPlayback, controllerDisplayTime, isStaleVersion } from './sync.js';
 import { updatePlayIcons } from './youtube.js';
 import { updateVrToggleUI, precacheVocallessQueue } from './vocalless.js';
 import { renderEmptyLyrics } from './lyrics.js';
@@ -14,6 +14,8 @@ import { leaveRoom } from './room.js';
 import { closeSearch } from './search.js';
 
 export function applyServerState(s) {
+  if (isStaleVersion(state.version, s.version)) return;
+  state.version = Number(s.version) || 0;
   const prevSong = state.currentSong;
   const prevSongId = prevSong?.id || null;
   const prevSeekSeq = state.seekSeq;
@@ -67,6 +69,19 @@ export function applyServerState(s) {
   precacheVocallessQueue();
 }
 
+// Once-a-second position update from the host; the queue and song are unchanged
+function applyProgress(p) {
+  if (isStaleVersion(state.version, p.version)) return;
+  if (isStaleVersion(p.version, state.version)) {
+    syncQueue(); // a full update was missed
+    return;
+  }
+  state.currentTime = Number(p.currentTime) || 0;
+  state.duration = Number(p.duration) || state.duration;
+  state.timeReportedAt = Date.now();
+  updateControllerProgress();
+}
+
 export function updateControllerProgress() {
   if (!state.controller || !state.currentSong) return;
   const duration = state.duration || Number(state.currentSong.duration) || 0;
@@ -99,11 +114,18 @@ export async function syncQueue() {
   }
 }
 
-export function startSync() {
+const RECONNECT_MS = 3000;
+
+export function startSync(room) {
   if (!state.roomCode) return;
-  if (state.eventSource) state.eventSource.close();
-  syncQueue();
+  state.version = 0;
+  applyServerState(room);
   startControllerProgressTicker();
+  openEvents();
+}
+
+function openEvents() {
+  if (state.eventSource) state.eventSource.close();
   const es = new EventSource(`/api/rooms/${state.roomCode}/events`);
   state.eventSource = es;
   es.addEventListener('message', (e) => {
@@ -111,13 +133,25 @@ export function startSync() {
       applyServerState(JSON.parse(e.data));
     } catch (err) {}
   });
-  es.addEventListener('error', () => {});
+  es.addEventListener('progress', (e) => {
+    try {
+      applyProgress(JSON.parse(e.data));
+    } catch (err) {}
+  });
+  es.addEventListener('error', () => {
+    // The browser retries dropped connections, but gives up on an HTTP error such as a proxy's 502
+    if (es.readyState !== EventSource.CLOSED) return;
+    setTimeout(async () => {
+      if (state.eventSource !== es) return;
+      await syncQueue(); // leaves the room if it has expired
+      if (state.eventSource === es) openEvents();
+    }, RECONNECT_MS);
+  });
 }
 
 export async function addToQueue(song, playNow = false) {
   if (!state.roomCode) return;
-  await serverApi(`/api/rooms/${state.roomCode}/queue/add`, { method: 'POST', body: JSON.stringify(song) });
-  await syncQueue();
+  applyServerState(await serverApi(`/api/rooms/${state.roomCode}/queue/add`, { method: 'POST', body: JSON.stringify(song) }));
   // Phones stay on the results so several songs can be picked in a row
   if (!state.controller) closeSearch();
   showToast(`已加入：${toTC(song.title)}`);
@@ -129,15 +163,13 @@ export async function addToQueue(song, playNow = false) {
 
 export async function removeFromQueue(idx) {
   if (!state.roomCode || idx < 0 || idx >= state.queue.length) return;
-  await serverApi(`/api/rooms/${state.roomCode}/queue/remove`, { method: 'POST', body: JSON.stringify({ index: idx }) });
-  await syncQueue();
+  applyServerState(await serverApi(`/api/rooms/${state.roomCode}/queue/remove`, { method: 'POST', body: JSON.stringify({ index: idx }) }));
 }
 
 export async function clearQueue() {
   if (!state.roomCode || !state.queue.length) return;
   if (!confirm('確定清空整個播放列表？')) return;
-  await serverApi(`/api/rooms/${state.roomCode}/queue/clear`, { method: 'POST' });
-  await syncQueue();
+  applyServerState(await serverApi(`/api/rooms/${state.roomCode}/queue/clear`, { method: 'POST' }));
   stop();
   renderEmptyLyrics();
   resetNowPlaying();
@@ -146,11 +178,10 @@ export async function clearQueue() {
 // applyServerState already starts a song whose id changed; only restart an unchanged one
 async function controlAndPlay(action, body) {
   const prevId = state.currentSong?.id;
-  await serverApi(`/api/rooms/${state.roomCode}/control/${action}`, {
+  applyServerState(await serverApi(`/api/rooms/${state.roomCode}/control/${action}`, {
     method: 'POST',
     body: body && JSON.stringify(body),
-  });
-  await syncQueue();
+  }));
   if (state.currentSong && state.currentSong.id === prevId) playSong(state.currentSong);
 }
 
@@ -207,10 +238,10 @@ export function renderQueue() {
     info.className = 'info';
     const title = document.createElement('div');
     title.className = 'title';
-    title.textContent = toTC(song.title) || '未知歌曲';
+    setTextTC(title, song.title, '未知歌曲');
     const artist = document.createElement('div');
     artist.className = 'artist';
-    artist.textContent = toTC(song.artist) || '—';
+    setTextTC(artist, song.artist, '—');
     info.appendChild(title);
     info.appendChild(artist);
     li.appendChild(info);
@@ -280,11 +311,10 @@ export function renderQueue() {
 async function reorderQueue(from, to) {
   if (!state.roomCode) return;
   try {
-    await serverApi(`/api/rooms/${state.roomCode}/queue/reorder`, {
+    applyServerState(await serverApi(`/api/rooms/${state.roomCode}/queue/reorder`, {
       method: 'POST',
       body: JSON.stringify({ from, to })
-    });
-    await syncQueue();
+    }));
   } catch (err) {
     console.error('reorder failed', err);
   }

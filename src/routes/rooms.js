@@ -1,6 +1,6 @@
 // Room lifecycle, queue management and playback control routes
 const express = require('express');
-const { createRoom, getRoom } = require('../db');
+const { createRoom, getRoom, getProgress } = require('../db');
 const { addClient, touchRoom, touchProgress } = require('../sse');
 const { sanitizeSong, MAX_QUEUE } = require('../song');
 const { playAt, applySeek, applyTimeReport, resetPlayback } = require('../room-playback');
@@ -148,11 +148,12 @@ router.post('/:code/control/seek', loadRoom, (req, res) => {
   res.json(room);
 });
 
-router.post('/:code/control/time', loadRoom, (req, res) => {
-  const { room } = req;
-  applyTimeReport(room, req.body.time, req.body.duration);
-  touchProgress(room);
-  res.json(room);
+router.post('/:code/control/time', (req, res) => {
+  const progress = getProgress(req.params.code.toUpperCase());
+  if (!progress) return res.status(404).json({ error: 'room not found or expired' });
+  applyTimeReport(progress, req.body.time, req.body.duration);
+  touchProgress(progress);
+  res.json({ ok: true });
 });
 
 module.exports = router;

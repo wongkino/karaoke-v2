@@ -6,6 +6,7 @@ export const state = {
   currentTime: 0,
   duration: 0,
   seekSeq: 0,
+  version: 0,
   timeReportedAt: 0,
   lyrics: [],        // {time: ms|null, text: string, end?: ms, el?: Element}
   lyricsOffset: 0,

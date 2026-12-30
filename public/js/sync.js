@@ -4,6 +4,11 @@ export function shouldSeekToRoomTime(prevServerTime, nextServerTime) {
   return Math.abs(next - prev) >= 0.75;
 }
 
+// Responses and events travel separately, so an older room state can arrive last
+export function isStaleVersion(currentVersion, incomingVersion) {
+  return (Number(incomingVersion) || 0) < (Number(currentVersion) || 0);
+}
+
 export function shouldStopHostPlayback(prevSong, nextSong, isController) {
   return !isController && !!prevSong && !nextSong;
 }

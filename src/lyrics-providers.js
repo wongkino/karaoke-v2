@@ -1,7 +1,9 @@
 // Lyrics provider implementations and orchestration
 const { BROWSER_UA } = require('./config');
+const { createTtlCache } = require('./ttl-cache');
 
 const TIMEOUT_MS = 6000;
+const HEDGE_MS = 1200;
 // One slow provider must not stall the whole fallback chain
 const fetchWithTimeout = (url, opts = {}) => fetch(url, { ...opts, signal: AbortSignal.timeout(TIMEOUT_MS) });
 
@@ -151,13 +153,20 @@ const lyricsProviders = {
   unison: lyricsUnison,
 };
 
+// Only hits are kept: a miss may just be a provider outage
+const lyricsCache = createTtlCache({ max: 500, ttlMs: 24 * 60 * 60 * 1000 });
+
 async function runLyricsProvider(name, artist, title, duration = 0) {
   const provider = lyricsProviders[name];
   if (!provider) {
     return { result: null, attempt: { provider: name, label: providerLabel(name), found: false, error: 'unknown provider' } };
   }
   try {
-    const result = await provider(artist, title, duration);
+    const result = await lyricsCache.fetch(
+      JSON.stringify([name, artist, title, duration]),
+      () => provider(artist, title, duration),
+      (found) => !!found?.lyrics
+    );
     if (result?.lyrics) {
       return {
         result,
@@ -171,4 +180,32 @@ async function runLyricsProvider(name, artist, title, duration = 0) {
   }
 }
 
-module.exports = { hasTimestamp, runLyricsProvider, providerLabel };
+// Try providers in priority order and return the first synced lyrics, else the first plain ones.
+// When a provider is slow the next one starts in the background, so timeouts overlap instead of
+// adding up, while a fast first hit still costs a single request.
+async function searchLyrics(names, run, hedgeMs = HEDGE_MS) {
+  const started = [];
+  const startUpTo = (i) => {
+    while (started.length <= i && started.length < names.length) started.push(run(names[started.length]));
+  };
+  const attempts = [];
+  let plain = null;
+
+  for (let i = 0; i < names.length; i++) {
+    startUpTo(i);
+    const hedge = setInterval(() => startUpTo(started.length), hedgeMs);
+    let outcome;
+    try {
+      outcome = await started[i];
+    } finally {
+      clearInterval(hedge);
+    }
+    attempts.push(outcome.attempt);
+    if (!outcome.result?.lyrics) continue;
+    if (hasTimestamp(outcome.result.lyrics)) return { result: outcome.result, attempts };
+    if (!plain) plain = outcome.result;
+  }
+  return { result: plain, attempts };
+}
+
+module.exports = { runLyricsProvider, searchLyrics };

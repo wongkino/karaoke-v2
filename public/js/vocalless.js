@@ -2,7 +2,7 @@
 import { state, el } from './state.js';
 import { serverApi } from './utils.js';
 import { destroyYoutubePlayer, showYoutubePlayer, updatePlayIcons, createYoutubePlayer, loadYoutubeApi, youtubeReady, youtubePlayer } from './youtube.js';
-import { playSong, setMvMode, updateProgressUI } from './player.js';
+import { playSong, setMvMode, updateProgressUI, reportPlaybackTime, applyPendingSeek } from './player.js';
 import { loadLyrics, updateLyrics } from './lyrics.js';
 import { next } from './queue.js';
 import { nextVocallessAction, shouldStopYoutubeForVocalless, vocallessErrorText } from './vocalless-flow.js';
@@ -198,13 +198,11 @@ function playVocallessAudio(song) {
       if (!state.vocallessActive) return;
       updateProgressUI(vocalAudio.currentTime, vocalAudio.duration || 0);
       updateLyrics(vocalAudio.currentTime * 1000);
-      import('./player.js').then(({ reportPlaybackTime }) => {
-        reportPlaybackTime(vocalAudio.currentTime, vocalAudio.duration || 0);
-      });
+      reportPlaybackTime(vocalAudio.currentTime, vocalAudio.duration || 0);
     });
     vocalAudio.addEventListener('loadedmetadata', () => {
       updateProgressUI(vocalAudio.currentTime, vocalAudio.duration || 0);
-      import('./player.js').then(({ applyPendingSeek }) => applyPendingSeek());
+      applyPendingSeek();
     });
   }
   state.vocallessActive = true;
