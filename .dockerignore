@@ -6,6 +6,7 @@ public/config.js
 .env
 .gitignore
 node_modules
+tests
 npm-debug.log
 cache
 rooms.db*
