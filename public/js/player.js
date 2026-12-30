@@ -13,8 +13,8 @@ let nowPlayingKey = null;
 
 export function resetNowPlaying() {
   nowPlayingKey = null;
-  el.trackTitle.textContent = '—';
-  el.trackArtist.textContent = '—';
+  el.trackTitle.textContent = '尚未播放';
+  el.trackArtist.textContent = '點一首歌開始';
   el.coverArt.innerHTML = '';
   el.currentTime.textContent = '0:00';
   el.totalTime.textContent = '0:00';
@@ -58,7 +58,7 @@ export function toggleMv() {
   }
   // Re-render lyrics layout and force active line recalculation
   if (state.lyrics.length) {
-    renderLyrics(state.lyrics, state.lyricsSynced);
+    renderLyrics(state.lyrics, state.lyricsSynced, state.lyricsSource);
     const t = youtubePlayer?.getCurrentTime ? youtubePlayer.getCurrentTime() : 0;
     updateLyrics(t * 1000);
   }
@@ -372,9 +372,11 @@ function controllerUrl() {
 
 export function setQrCorner() {
   if (!el.qrCornerImg || state.controller || !state.roomCode) return;
-  const code = document.querySelector('#qr-corner-code');
-  if (code) code.textContent = state.roomCode;
-  el.qrCornerImg.src = `/api/qr?url=${encodeURIComponent(controllerUrl())}`;
+  const src = `/api/qr?url=${encodeURIComponent(controllerUrl())}`;
+  el.qrCornerCode.textContent = state.roomCode;
+  el.stageCode.textContent = state.roomCode;
+  el.qrCornerImg.src = src;
+  el.stageQrImg.src = src;
 }
 
 export async function checkController() {

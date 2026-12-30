@@ -2,8 +2,8 @@
 import { state, el } from './state.js';
 import { $, loadConverter } from './utils.js';
 import { getRoomFromUrl, showRoomScreen, createRoom, joinRoom } from './room.js';
-import { doSearch, closeSearch, onBrowseTabClick, onBrowseBack } from './search.js';
-import { toggleQueue, clearQueue, prev, next } from './queue.js';
+import { doSearch, closeSearch } from './search.js';
+import { toggleQueue, clearQueue, prev, next, playIndex } from './queue.js';
 import {
   togglePlay, onSeek, setVolume, toggleMute, toggleFullscreen,
   updateFullscreenIcon, toggleMv, toggleLyrics, updateRangeFill,
@@ -24,6 +24,10 @@ function cacheElements() {
 
   el.qrCorner = $('#qr-corner');
   el.qrCornerImg = $('#qr-corner-img');
+  el.qrCornerCode = $('#qr-corner-code');
+  el.stageQrImg = $('#stage-qr-img');
+  el.stageCode = $('#stage-code');
+  el.startBtn = $('#start-btn');
   el.youtubePlayer = $('#youtube-player');
   el.searchInput = $('#search-input');
   el.searchBtn = $('#search-btn');
@@ -31,14 +35,15 @@ function cacheElements() {
   el.searchResultsList = $('#search-results-list');
   el.searchEmpty = $('#search-empty');
   el.closeSearchBtn = $('#close-search');
-  el.browseTabs = $('#browse-tabs');
-  el.panelTitle = $('#panel-title');
-  el.browseBack = $('#browse-back');
+  el.searchStatus = $('#search-status');
+  el.searchRetry = $('#search-retry');
 
   el.queueToggle = $('#queue-toggle');
   el.queuePanel = $('#queue-panel');
   el.queueList = $('#queue-list');
   el.queueEmpty = $('#queue-empty');
+  el.queueEmptySearch = $('#queue-empty-search');
+  el.queueCount = $('#queue-count');
   el.clearQueueBtn = $('#clear-queue');
 
   el.playBtn = $('#play-btn');
@@ -66,6 +71,7 @@ function cacheElements() {
   el.lyricsContent = $('#lyrics-content');
   el.vocallessStatus = $('#vocalless-status');
   el.lyricsBg = $('#lyrics-bg');
+  el.lyricsOffset = $('#lyrics-offset');
   el.lyricsOffsetMinus = $('#lyrics-offset-minus');
   el.lyricsOffsetPlus = $('#lyrics-offset-plus');
   el.lyricsOffsetValue = $('#lyrics-offset-value');
@@ -79,11 +85,12 @@ function bindEvents() {
   el.searchBtn.addEventListener('click', doSearch);
   el.searchInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(); });
   el.closeSearchBtn.addEventListener('click', closeSearch);
-  el.browseTabs.addEventListener('click', onBrowseTabClick);
-  el.browseBack.addEventListener('click', onBrowseBack);
+  el.searchRetry.addEventListener('click', doSearch);
 
   el.queueToggle.addEventListener('click', toggleQueue);
   el.clearQueueBtn.addEventListener('click', clearQueue);
+  el.queueEmptySearch.addEventListener('click', () => el.searchInput.focus());
+  el.startBtn.addEventListener('click', () => playIndex(0));
 
   el.playBtn.addEventListener('click', togglePlay);
   el.prevBtn.addEventListener('click', prev);
@@ -103,9 +110,20 @@ function bindEvents() {
     el.lyricsOffsetPlus.addEventListener('click', () => adjustLyricsOffset(0.5));
   }
 
+  // A mouse click leaves focus on the button, where Space would press it again instead of play/pause
+  document.addEventListener('click', (e) => {
+    if (e.detail > 0) e.target.closest('button')?.blur();
+  });
+
   document.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT') return;
+    if (e.key === 'Escape' && state.searchOpen) {
+      closeSearch();
+      el.searchInput.blur();
+      return;
+    }
+    if (e.target.closest('input, select')) return;
     if (e.code === 'Space') {
+      if (e.target.closest('button, [role="button"]')) return;
       e.preventDefault();
       togglePlay();
     } else if (e.code === 'ArrowLeft') {
@@ -126,7 +144,6 @@ function initQueueState() {
   const isDesktop = desktopQuery.matches;
   state.queueOpen = isDesktop;
   el.queuePanel.classList.toggle('open', isDesktop);
-  el.queuePanel.setAttribute('aria-hidden', String(!isDesktop));
   el.queueToggle.setAttribute('aria-pressed', String(isDesktop));
   el.playerScreen.classList.toggle('queue-closed', !isDesktop);
 }

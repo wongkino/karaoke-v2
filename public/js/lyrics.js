@@ -67,13 +67,15 @@ export async function loadLyrics(song, opts = {}) {
   }
   state.lyrics = lines;
   state.lyricsSynced = synced;
+  state.lyricsSource = source;
   state.lyricsOffset = 0;
   updateLyricsOffsetUI();
   renderLyrics(lines, synced, source, attempts);
 }
 
 function renderLoadingLyrics() {
-  el.lyricsContent.innerHTML = '<p class="empty-lyrics">載入歌詞中…</p>';
+  el.lyricsContent.innerHTML = '<p class="empty-lyrics" role="status">載入歌詞中…</p>';
+  el.lyricsOffset.classList.add('hidden');
 }
 
 function renderNoLyrics(song, attempts = [], opts = {}) {
@@ -146,13 +148,15 @@ export function renderEmptyLyrics() {
   state.lyrics = [];
   showYoutubePlayer(false);
   setMvMode(false);
-  el.lyricsContent.innerHTML = '<p class="empty-lyrics">選擇一首歌開始播放，歌詞會即時同步顯示。</p>';
+  el.lyricsContent.innerHTML = '';
+  el.lyricsOffset.classList.add('hidden');
 }
 
 export function renderLyrics(lines, synced, source = '', attempts = []) {
   showYoutubePlayer(state.mvEnabled && !state.vocallessActive);
   state.activeLine = -1;
   el.lyricsContent.innerHTML = '';
+  el.lyricsOffset.classList.toggle('hidden', !synced);
   const frag = document.createDocumentFragment();
 
   if (source) {
@@ -232,9 +236,7 @@ export function updateLyrics(currentMs) {
 
   const children = el.lyricsContent.querySelectorAll('.line');
   for (let i = 0; i < children.length; i++) {
-    children[i].classList.remove('active', 'past');
-    if (i < idx) children[i].classList.add('past');
-    else if (i === idx) children[i].classList.add('active');
+    children[i].classList.toggle('active', i === idx);
   }
   state.activeLine = idx;
   if (idx >= 0 && children[idx] && !isMv) {
