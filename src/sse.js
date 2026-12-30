@@ -3,10 +3,9 @@ const { saveRoom, saveProgress } = require('./db');
 
 const roomClients = new Map(); // code -> Set<res>
 
-function broadcastRoom(room) {
-  const clients = roomClients.get(room.code);
+function send(code, payload) {
+  const clients = roomClients.get(code);
   if (!clients) return;
-  const payload = `data: ${JSON.stringify(room)}\n\n`;
   for (const client of clients) {
     try {
       client.write(payload);
@@ -14,6 +13,10 @@ function broadcastRoom(room) {
       clients.delete(client);
     }
   }
+}
+
+function broadcastRoom(room) {
+  send(room.code, `data: ${JSON.stringify(room)}\n\n`);
 }
 
 function addClient(code, res) {
@@ -36,11 +39,11 @@ function touchRoom(room) {
   broadcastRoom(room);
 }
 
-// Same as touchRoom for the once-a-second time report: skips rewriting the queue
-function touchProgress(room) {
-  room.lastUpdate = Date.now();
-  saveProgress(room);
-  broadcastRoom(room);
+// Once-a-second time report: a small `progress` event instead of the whole room
+function touchProgress(progress) {
+  saveProgress(progress);
+  const { currentTime, duration, version } = progress;
+  send(progress.code, `event: progress\ndata: ${JSON.stringify({ currentTime, duration, version })}\n\n`);
 }
 
-module.exports = { broadcastRoom, addClient, touchRoom, touchProgress };
+module.exports = { addClient, touchRoom, touchProgress };

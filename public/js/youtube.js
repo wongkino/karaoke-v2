@@ -1,6 +1,6 @@
 // YouTube IFrame player wrapper
 import { state, el } from './state.js';
-import { updateProgressUI, setVolume, applyPendingSeek } from './player.js';
+import { updateProgressUI, setVolume, applyPendingSeek, reportPlaybackTime } from './player.js';
 import { updateLyrics } from './lyrics.js';
 import { ensureYoutubePlayerMount } from './youtube-mount.js';
 
@@ -118,7 +118,7 @@ function syncYoutubeProgress() {
       const d = youtubePlayer.getDuration();
       updateProgressUI(t, d);
       updateLyrics(t * 1000);
-      import('./player.js').then(({ reportPlaybackTime }) => reportPlaybackTime(t, d));
+      reportPlaybackTime(t, d);
     } catch (e) {}
   }, 500);
 }

@@ -54,17 +54,19 @@ export async function joinRoom(code) {
     showRoomError('請輸入 4 字房間代碼');
     return;
   }
+  let room;
   try {
-    await serverApi(`/api/rooms/${code}`);
-    state.roomCode = code;
-    setRoomInUrl(code);
-    el.roomCodeDisplay.textContent = code;
-    showPlayerScreen();
-    setQrCorner();
-    startSync();
+    room = await serverApi(`/api/rooms/${code}`);
   } catch (err) {
     showRoomError('房間不存在或已過期');
+    return;
   }
+  state.roomCode = code;
+  setRoomInUrl(code);
+  el.roomCodeDisplay.textContent = code;
+  showPlayerScreen();
+  setQrCorner();
+  startSync(room);
 }
 
 export function leaveRoom() {
