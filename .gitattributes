@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# Hashed in ?v=, so its bytes must not change on checkout
+public/opencc-js.full.js -text

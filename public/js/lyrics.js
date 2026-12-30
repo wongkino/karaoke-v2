@@ -1,6 +1,6 @@
 // Lyrics: LRC parsing, loading from providers, rendering and sync
 import { state, el } from './state.js';
-import { serverApi, toTC } from './utils.js';
+import { serverApi, setTextTC } from './utils.js';
 import { youtubePlayer, showYoutubePlayer } from './youtube.js';
 import { parseLrc } from './lrc.js';
 import { vocalAudio } from './vocalless.js';
@@ -187,7 +187,7 @@ export function renderLyrics(lines, synced, source = '', attempts = []) {
   lines.forEach((line, i) => {
     const div = document.createElement('div');
     div.className = 'line' + (synced ? '' : ' unsynced');
-    div.textContent = toTC(line.text.trim()) || '\u00A0';
+    setTextTC(div, line.text.trim(), '\u00A0');
     div.dataset.index = i;
     line.el = div;
     if (synced && line.time !== null) {

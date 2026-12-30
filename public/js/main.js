@@ -1,6 +1,6 @@
 // Entry point: element cache, event binding, boot
 import { state, el } from './state.js';
-import { $ } from './utils.js';
+import { $, loadConverter } from './utils.js';
 import { getRoomFromUrl, showRoomScreen, createRoom, joinRoom } from './room.js';
 import { doSearch, closeSearch, onBrowseTabClick, onBrowseBack } from './search.js';
 import { toggleQueue, clearQueue, prev, next } from './queue.js';
@@ -140,6 +140,7 @@ async function init() {
   // Only when crossing the breakpoint, so a mobile keyboard does not reset the panel
   desktopQuery.addEventListener('change', initQueueState);
 
+  loadConverter();
   await checkController();
   if (!state.controller) loadYoutubeApi();
 

@@ -1,18 +1,51 @@
 // Generic helpers: DOM, network, formatting, Chinese conversion
 
 // --- Chinese conversion (Simplified -> Traditional) ---
+// The dictionary is 1.2 MB, so the page renders without it and texts are converted once it arrives.
+// Bump ?v= when replacing the file: it is served as immutable.
+const OPENCC_SRC = 'opencc-js.full.js?v=26291b08';
 let s2twConverter = null;
-function ensureConverter() {
-  if (!s2twConverter && typeof OpenCC !== 'undefined') {
-    s2twConverter = OpenCC.Converter({ from: 'cn', to: 'tw' });
+let converterSettled = false; // loaded, or failed for good
+const pendingTexts = new Map(); // element -> { text, shown }
+
+export function loadConverter() {
+  return new Promise((resolve) => {
+    const script = document.createElement('script');
+    script.src = OPENCC_SRC;
+    const settle = () => {
+      try {
+        s2twConverter = window.OpenCC.Converter({ from: 'cn', to: 'tw' });
+      } catch (e) {
+        console.warn('OpenCC unavailable', e);
+      }
+      converterSettled = true;
+      flushPendingTexts();
+      resolve();
+    };
+    script.onload = settle;
+    script.onerror = settle;
+    document.head.appendChild(script);
+  });
+}
+
+function flushPendingTexts() {
+  for (const [node, { text, shown }] of pendingTexts) {
+    // Skip elements that were given other content in the meantime
+    if (s2twConverter && node.textContent === shown) node.textContent = toTC(text);
   }
-  return !!s2twConverter;
+  pendingTexts.clear();
+}
+
+// Show `text` in Traditional Chinese, or as is until the converter has loaded
+export function setTextTC(node, text, fallback = '') {
+  const shown = toTC(text) || fallback;
+  node.textContent = shown;
+  if (text && !converterSettled) pendingTexts.set(node, { text, shown });
+  else pendingTexts.delete(node);
 }
 
 export function toTC(text) {
-  if (!text) return text;
-  ensureConverter();
-  if (!s2twConverter) return text;
+  if (!text || !s2twConverter) return text;
   try { return s2twConverter(text); } catch (e) { return text; }
 }
 
