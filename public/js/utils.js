@@ -51,6 +51,17 @@ export function toTC(text) {
 
 export function $(sel) { return document.querySelector(sel); }
 
+// Make a non-button element operable from the keyboard
+export function asButton(node, onPress) {
+  node.tabIndex = 0;
+  node.setAttribute('role', 'button');
+  node.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    onPress();
+  });
+}
+
 export function debounce(fn, wait) {
   let t;
   return (...args) => {

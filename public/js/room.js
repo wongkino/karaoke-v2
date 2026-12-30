@@ -29,21 +29,29 @@ function showPlayerScreen() {
 
 function showRoomError(msg) {
   el.roomError.textContent = msg;
-  el.roomError.classList.remove('hidden');
+  el.roomCodeInput.setAttribute('aria-invalid', 'true');
 }
 
 function clearRoomError() {
   el.roomError.textContent = '';
-  el.roomError.classList.add('hidden');
+  el.roomCodeInput.removeAttribute('aria-invalid');
+}
+
+function setBusy(btn, busy) {
+  btn.disabled = busy;
+  btn.setAttribute('aria-busy', String(busy));
 }
 
 export async function createRoom() {
   clearRoomError();
+  setBusy(el.createRoomBtn, true);
   try {
     const res = await serverApi('/api/rooms', { method: 'POST' });
     await joinRoom(res.code);
   } catch (err) {
-    showRoomError('建立房間失敗：' + err.message);
+    showRoomError('建立房間失敗，請檢查網路後再試一次。');
+  } finally {
+    setBusy(el.createRoomBtn, false);
   }
 }
 
@@ -51,15 +59,21 @@ export async function joinRoom(code) {
   clearRoomError();
   code = (code || '').trim().toUpperCase();
   if (!code || code.length !== 4) {
-    showRoomError('請輸入 4 字房間代碼');
+    showRoomError('請輸入 4 個字的房間代碼');
+    el.roomCodeInput.focus();
     return;
   }
   let room;
+  setBusy(el.joinRoomBtn, true);
   try {
     room = await serverApi(`/api/rooms/${code}`);
   } catch (err) {
-    showRoomError('房間不存在或已過期');
+    showRoomError(err.message.includes('404')
+      ? '找不到這個房間，請核對代碼或建立新房間。'
+      : '連線失敗，請檢查網路後再試一次。');
     return;
+  } finally {
+    setBusy(el.joinRoomBtn, false);
   }
   state.roomCode = code;
   setRoomInUrl(code);

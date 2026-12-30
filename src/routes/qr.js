@@ -14,7 +14,8 @@ router.get('/', async (req, res) => {
       type: 'svg',
       margin: 2,
       width: 300,
-      color: { dark: '#f59e0b', light: '#00000000' }
+      // Scanners need dark modules on a light ground
+      color: { dark: '#0f0f23', light: '#ffffff' }
     });
     res.setHeader('Content-Type', 'image/svg+xml');
     res.send(svg);

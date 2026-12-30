@@ -1,6 +1,6 @@
 // Shared queue: server state sync (SSE) and queue UI rendering
 import { state, el } from './state.js';
-import { serverApi, toTC, setTextTC, showToast } from './utils.js';
+import { serverApi, toTC, setTextTC, showToast, asButton } from './utils.js';
 import {
   playSong, updateNowPlaying, resetNowPlaying, setMvMode,
   updateMvToggleUI, updateLyricsToggleUI, updateLyricsVisibility, stop,
@@ -28,6 +28,7 @@ export function applyServerState(s) {
   state.seekSeq = Number(s.seekSeq) || 0;
   state.timeReportedAt = Date.now();
   if (!state.isPlaying) document.body.classList.remove('idle');
+  document.body.classList.toggle('has-song', !!state.currentSong);
   renderQueue();
 
   if (state.currentSong) {
@@ -208,6 +209,9 @@ export function renderQueue() {
   if (key === renderedQueueKey) return;
   renderedQueueKey = key;
   el.queueList.innerHTML = '';
+  el.queueCount.textContent = state.queue.length ? `${state.queue.length} 首` : '';
+  el.clearQueueBtn.classList.toggle('hidden', !state.queue.length);
+  el.startBtn.classList.toggle('hidden', !state.queue.length);
   if (!state.queue.length) {
     el.queueEmpty.classList.remove('hidden');
     return;
@@ -218,8 +222,9 @@ export function renderQueue() {
 
   state.queue.forEach((song, i) => {
     const li = document.createElement('li');
-    li.className = i === state.currentIndex ? 'current' : '';
-    li.tabIndex = 0;
+    const isCurrent = i === state.currentIndex;
+    li.className = isCurrent ? 'current' : '';
+    if (isCurrent) li.setAttribute('aria-current', 'true');
     li.draggable = true;
     li.dataset.index = String(i);
 
@@ -231,11 +236,13 @@ export function renderQueue() {
 
     const num = document.createElement('span');
     num.className = 'num';
-    num.textContent = String(i + 1).padStart(2, '0');
+    if (isCurrent) num.innerHTML = '<svg width="14" height="14" aria-hidden="true"><use href="#icon-play"></use></svg>';
+    else num.textContent = String(i + 1);
     li.appendChild(num);
 
     const info = document.createElement('div');
     info.className = 'info';
+    asButton(info, () => playIndex(i));
     const title = document.createElement('div');
     title.className = 'title';
     setTextTC(title, song.title, '未知歌曲');
@@ -246,11 +253,16 @@ export function renderQueue() {
     info.appendChild(artist);
     li.appendChild(info);
 
-    if (i !== state.currentIndex && i !== state.currentIndex + 1) {
+    if (state.currentIndex >= 0 && i === state.currentIndex + 1) {
+      const tag = document.createElement('span');
+      tag.className = 'next-tag';
+      tag.textContent = '下一首';
+      li.appendChild(tag);
+    } else if (!isCurrent) {
       const bump = document.createElement('button');
-      bump.className = 'btn-icon bump';
+      bump.className = 'bump';
       bump.textContent = '插播';
-      bump.setAttribute('aria-label', '下一首播放');
+      bump.setAttribute('aria-label', `插播：${toTC(song.title)}`);
       bump.addEventListener('click', (e) => {
         e.stopPropagation();
         // Removing an earlier song shifts the current one down by one
@@ -261,13 +273,12 @@ export function renderQueue() {
 
     const remove = document.createElement('button');
     remove.className = 'btn-icon remove';
-    remove.setAttribute('aria-label', '移除');
+    remove.setAttribute('aria-label', `移除：${toTC(song.title)}`);
     remove.innerHTML = '<svg width="16" height="16"><use href="#icon-x"></use></svg>';
     remove.addEventListener('click', (e) => { e.stopPropagation(); removeFromQueue(i); });
     li.appendChild(remove);
 
     li.addEventListener('click', () => playIndex(i));
-    li.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === li) playIndex(i); });
 
     li.addEventListener('dragstart', (e) => {
       dragSrcIdx = i;
@@ -323,7 +334,6 @@ async function reorderQueue(from, to) {
 export function toggleQueue() {
   state.queueOpen = !state.queueOpen;
   el.queuePanel.classList.toggle('open', state.queueOpen);
-  el.queuePanel.setAttribute('aria-hidden', String(!state.queueOpen));
   el.queueToggle.setAttribute('aria-pressed', String(state.queueOpen));
   el.playerScreen.classList.toggle('queue-closed', !state.queueOpen);
 }

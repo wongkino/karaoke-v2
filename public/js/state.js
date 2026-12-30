@@ -11,10 +11,10 @@ export const state = {
   lyrics: [],        // {time: ms|null, text: string, end?: ms, el?: Element}
   lyricsOffset: 0,
   lyricsSynced: false,
+  lyricsSource: '',
   activeLine: -1,
   searchOpen: false,
   queueOpen: false,
-  browseMode: 'youtube',
   controller: false,
   mvEnabled: true,
   lyricsEnabled: true,

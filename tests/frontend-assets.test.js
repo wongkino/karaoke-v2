@@ -26,3 +26,33 @@ test('room states older than the current one are recognised', async () => {
   assert.equal(isStaleVersion(5, 6), false);
   assert.equal(isStaleVersion(0, undefined), false);
 });
+
+test('every element id cached by main.js exists in the page', () => {
+  const html = read('index.html');
+  const ids = [...read('js/main.js').matchAll(/\$\('#([\w-]+)'\)/g)].map((m) => m[1]);
+  assert.ok(ids.length > 20);
+  assert.deepEqual(ids.filter((id) => !html.includes(`id="${id}"`)), []);
+});
+
+test('text and accent colors keep WCAG AA contrast on every surface', () => {
+  const css = read('styles.css');
+  const luminance = (name) => {
+    const [, hex] = css.match(new RegExp(`--${name}: #([0-9a-f]{6});`));
+    const [r, g, b] = hex.match(/../g).map((c) => {
+      const v = parseInt(c, 16) / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  for (const surface of ['bg', 'surface', 'surface-2']) {
+    for (const color of ['text', 'text-secondary', 'accent-bright', 'danger']) {
+      assert.ok(contrast(color, surface) >= 4.5, `${color} on ${surface}: ${contrast(color, surface).toFixed(2)}`);
+    }
+    assert.ok(contrast('border-control', surface) >= 3, `border-control on ${surface}`);
+  }
+  assert.ok(contrast('on-accent', 'accent') >= 4.5);
+});
